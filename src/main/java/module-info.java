@@ -6,6 +6,8 @@ module com.metait.updatesdk2shscript {
     opens com.metait.updatesdk2shscript to javafx.fxml;
     opens com.metait.updatesdk2shscript.controller to javafx.fxml;
     opens com.metait.updatesdk2shscript.model to javafx.base;
+    opens com.metait.updatesdk2shscript.i18n;
+    opens com.metait.updatesdk2shscript.flags;
 
     exports com.metait.updatesdk2shscript;
     exports com.metait.updatesdk2shscript.model;

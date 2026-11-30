@@ -1,6 +1,7 @@
 package com.metait.updatesdk2shscript;
 
 import com.metait.updatesdk2shscript.controller.MainController;
+import com.metait.updatesdk2shscript.service.I18n;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Scene;
@@ -21,7 +22,7 @@ public class SdkManUpdateApplication extends Application {
             scene.getStylesheets().add(css);
         }
 
-        stage.setTitle("UpdateSdk2ShScript - Skriptien hallinta ja SDKMAN-versiopäivitys");
+        stage.setTitle(I18n.get("app.title"));
         stage.setScene(scene);
 
         MainController controller = fxmlLoader.getController();

@@ -12,9 +12,10 @@
     <!-- Top Area: Root Search Directories -->
     <VBox spacing="6.0" style="-fx-background-color: #202024; -fx-padding: 8; -fx-background-radius: 6; -fx-border-color: #3f3f46; -fx-border-radius: 6;">
         <HBox alignment="CENTER_LEFT" spacing="10.0">
-            <Label styleClass="title-label" text="Päähakuhakemistot:" />
+            <Label fx:id="rootDirsTitleLabel" styleClass="title-label" text="Päähakuhakemistot:" />
             <Label fx:id="rootDirsCountLabel" styleClass="status-label" text="(0 hakemistoa tallennettu)" />
             <Region HBox.hgrow="ALWAYS" />
+            <ComboBox fx:id="languageComboBox" prefWidth="130.0" />
             <Button fx:id="manageDirsButton" styleClass="button-primary" onAction="#handleManageDirectories" text="📁 Muokkaa päähakemistolistaa..." />
             <Button fx:id="scanButton" styleClass="button-success" onAction="#handleScanAllDirectories" text="🔍 Skannaa kaikki hakemistot" />
             <ProgressBar fx:id="progressBar" prefWidth="120.0" progress="0.0" visible="false" />
@@ -25,7 +26,7 @@
     <!-- TabPane -->
     <TabPane fx:id="mainTabPane" tabClosingPolicy="UNAVAILABLE" VBox.vgrow="ALWAYS">
         <!-- TAB 1: Editoi -->
-        <Tab text="Editoi">
+        <Tab fx:id="tabEdit" text="Editoi">
             <VBox spacing="10.0">
                 <padding>
                     <Insets bottom="10.0" left="10.0" right="10.0" top="10.0" />
@@ -34,7 +35,7 @@
                     <!-- Left side: Script List -->
                     <VBox spacing="8.0">
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
-                            <Label text="Löydetyt skriptit ja pikakuvakkeet:" style="-fx-font-weight: bold;" />
+                            <Label fx:id="editFoundLabel" text="Löydetyt skriptit ja pikakuvakkeet:" style="-fx-font-weight: bold;" />
                             <Region HBox.hgrow="ALWAYS" />
                             <Label fx:id="editScriptCountLabel" styleClass="status-label" text="0 kpl" />
                         </HBox>
@@ -63,7 +64,7 @@
         </Tab>
 
         <!-- TAB 2: SdkMan versiot ja käynnistys -->
-        <Tab text="SdkMan versiot ja käynnistys">
+        <Tab fx:id="tabSdk" text="SdkMan versiot ja käynnistys">
             <VBox spacing="10.0">
                 <padding>
                     <Insets bottom="10.0" left="10.0" right="10.0" top="10.0" />
@@ -80,7 +81,7 @@
                     <!-- Candidates Table -->
                     <VBox spacing="6.0">
                         <HBox alignment="CENTER_LEFT" spacing="8.0">
-                            <Label text="Löydetyt päivityskandidaatit ('sdk use' skripteissä):" style="-fx-font-weight: bold;" />
+                            <Label fx:id="sdkCandidatesTitleLabel" text="Löydetyt päivityskandidaatit ('sdk use' skripteissä):" style="-fx-font-weight: bold;" />
                             <Region HBox.hgrow="ALWAYS" />
                             <Label fx:id="sdkCandidateCountLabel" styleClass="status-label" text="0 päivitystä saatavilla" />
                         </HBox>
@@ -130,7 +131,7 @@
         </Tab>
 
         <!-- TAB 3: Asennettujen päivityksiä saatavissa -->
-        <Tab text="Asennettujen päivityksiä saatavissa">
+        <Tab fx:id="tabInstalled" text="Asennettujen päivityksiä saatavissa">
             <VBox spacing="10.0">
                 <padding>
                     <Insets bottom="10.0" left="10.0" right="10.0" top="10.0" />
@@ -138,7 +139,7 @@
 
                 <!-- Top bar inside Tab 3 -->
                 <HBox alignment="CENTER_LEFT" spacing="10.0">
-                    <Label text="Asennettujen SDKMAN-työkalujen päivitykset:" style="-fx-font-weight: bold;" />
+                    <Label fx:id="installedHeaderLabel" text="Asennettujen SDKMAN-työkalujen päivitykset:" style="-fx-font-weight: bold;" />
                     <Region HBox.hgrow="ALWAYS" />
                     <TextField fx:id="installedSearchField" prefWidth="250.0" promptText="Suodata työkalulla tai versiolla..." />
                     <Button fx:id="checkInstalledUpdatesButton" styleClass="button-primary" onAction="#handleCheckInstalledToolsUpdates" text="🔄 Tarkista asennettujen päivitykset" />
@@ -173,33 +174,42 @@
         </Tab>
 
         <!-- TAB 4: Asetukset -->
-        <Tab text="Asetukset">
+        <Tab fx:id="tabSettings" text="Asetukset">
             <VBox spacing="16.0">
                 <padding>
                     <Insets bottom="16.0" left="16.0" right="16.0" top="16.0" />
                 </padding>
 
-                <Label styleClass="title-label" text="Ohjelman asetukset" />
+                <Label fx:id="settingsTitleLabel" styleClass="title-label" text="Ohjelman asetukset" />
+
+                <!-- Language Setting Card -->
+                <VBox spacing="10.0" styleClass="info-banner">
+                    <Label fx:id="settingsLangTitleLabel" text="Käyttöliittymän kieli" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
+                    <Label fx:id="settingsLangDescLabel" text="Valitse kieli, jota ohjelman valikoissa, teksteissä ja ohjeissa käytetään:" />
+                    <HBox alignment="CENTER_LEFT" spacing="10.0">
+                        <ComboBox fx:id="settingsLanguageComboBox" prefWidth="200.0" />
+                    </HBox>
+                </VBox>
 
                 <!-- External Editor Setting Card -->
                 <VBox spacing="10.0" styleClass="info-banner">
-                    <Label text="Ulkoisen editorin määritys" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
-                    <Label text="Määritä ulkoisen editorin komento tai suoritettavan tiedoston polku (esim. /usr/bin/gedit, code, kate tai notepad++):" wrapText="true" />
+                    <Label fx:id="settingsEditorTitleLabel" text="Ulkoisen editorin määritys" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
+                    <Label fx:id="settingsEditorDescLabel" text="Määritä ulkoisen editorin komento tai suoritettavan tiedoston polku (esim. /usr/bin/gedit, code, kate tai notepad++):" wrapText="true" />
 
                     <HBox alignment="CENTER_LEFT" spacing="10.0">
                         <TextField fx:id="settingsExternalEditorField" promptText="esim. /usr/bin/gedit tai code (tyhjä = järjestelmän oletus)" HBox.hgrow="ALWAYS" />
                         <Button fx:id="settingsBrowseEditorButton" onAction="#handleSettingsBrowseEditor" text="📁 Selaa editoria..." />
                     </HBox>
-                    <Label text="💡 Vinkki: Jos kenttä on tyhjä, käytetään järjestelmän oletusohjelmaa (Linux: xdg-open, Mac: open, Windows: start)." styleClass="status-label" wrapText="true" />
-                    <Label text="💡 Pikanäppäin: Voit avata skriptissä viitatun toisen tiedoston ulkoisessa editorissa viemällä kursorin riville ja painamalla Ctrl+E." styleClass="status-label" wrapText="true" />
+                    <Label fx:id="settingsEditorTipLabel" text="💡 Vinkki: Jos kenttä on tyhjä, käytetään järjestelmän oletusohjelmaa (Linux: xdg-open, Mac: open, Windows: start)." styleClass="status-label" wrapText="true" />
+                    <Label fx:id="settingsEditorShortcutLabel" text="💡 Pikanäppäin: Voit avata skriptissä viitatun toisen tiedoston ulkoisessa editorissa viemällä kursorin riville ja painamalla Ctrl+E." styleClass="status-label" wrapText="true" />
                 </VBox>
 
                 <!-- Root Directories Setting Card -->
                 <VBox spacing="10.0" styleClass="info-banner">
-                    <Label text="Päähakuhakemistot" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
-                    <Label text="Hakemistot, joiden kansioista ja alikansioista skriptejä ja pikakuvakkeita etsitään:" />
+                    <Label fx:id="settingsRootDirsTitleLabel" text="Päähakuhakemistot" style="-fx-font-weight: bold; -fx-font-size: 14px;" />
+                    <Label fx:id="settingsRootDirsDescLabel" text="Hakemistot, joiden kansioista ja alikansioista skriptejä ja pikakuvakkeita etsitään:" />
                     <HBox alignment="CENTER_LEFT" spacing="10.0">
-                        <Button styleClass="button-primary" onAction="#handleManageDirectories" text="📁 Muokkaa päähakemistolistaa..." />
+                        <Button fx:id="settingsManageDirsButton" styleClass="button-primary" onAction="#handleManageDirectories" text="📁 Muokkaa päähakemistolistaa..." />
                         <Label fx:id="settingsRootDirsCountLabel" styleClass="status-label" text="" />
                     </HBox>
                 </VBox>
@@ -209,6 +219,20 @@
                     <Button fx:id="settingsSaveButton" styleClass="button-success" onAction="#handleSettingsSave" text="💾 Tallenna asetukset" />
                     <Label fx:id="settingsStatusLabel" styleClass="status-label" text="" />
                 </HBox>
+            </VBox>
+        </Tab>
+
+        <!-- TAB 5: Ohje / Help -->
+        <Tab fx:id="tabHelp" text="Ohje">
+            <VBox spacing="10.0">
+                <padding>
+                    <Insets bottom="10.0" left="10.0" right="10.0" top="10.0" />
+                </padding>
+                <HBox alignment="CENTER_LEFT" spacing="10.0">
+                    <Label fx:id="helpTitleLabel" styleClass="title-label" text="Käyttöohje ja dokumentaatio" />
+                    <Region HBox.hgrow="ALWAYS" />
+                </HBox>
+                <TextArea fx:id="helpTextArea" editable="false" wrapText="true" VBox.vgrow="ALWAYS" style="-fx-font-family: 'DejaVu Sans Mono', 'Consolas', monospace; -fx-font-size: 13px;" />
             </VBox>
         </Tab>
     </TabPane>

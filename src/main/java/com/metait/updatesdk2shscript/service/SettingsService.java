@@ -15,8 +15,26 @@ import java.util.stream.Collectors;
 public class SettingsService {
     private static final String PREF_ROOT_DIRECTORIES = "root_script_directories";
     private static final String PREF_EXTERNAL_EDITOR = "external_editor_path";
+    private static final String PREF_LANGUAGE = "ui_language_code";
     private static final String DELIMITER = ";;;";
     private final Preferences prefs = Preferences.userNodeForPackage(SettingsService.class);
+
+    /**
+     * Gets the persisted UI language code (defaults to 'fi').
+     */
+    public String getLanguage() {
+        return prefs.get(PREF_LANGUAGE, "fi");
+    }
+
+    /**
+     * Saves the chosen UI language code.
+     */
+    public void saveLanguage(String langCode) {
+        if (langCode == null || langCode.trim().isEmpty()) {
+            langCode = "fi";
+        }
+        prefs.put(PREF_LANGUAGE, langCode.trim().toLowerCase());
+    }
 
     /**
      * Gets the configured external editor executable or command.

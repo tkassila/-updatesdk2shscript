@@ -181,6 +181,33 @@
 
 .combo-box .list-cell {
     -fx-text-fill: #f4f4f5;
+    -fx-graphic-text-gap: 6px;
+    -fx-alignment: CENTER_LEFT;
+}
+
+.combo-box-popup .list-view {
+    -fx-background-color: #202024;
+    -fx-border-color: #3f3f46;
+    -fx-border-width: 1px;
+    -fx-border-radius: 4px;
+    -fx-background-radius: 4px;
+}
+
+.combo-box-popup .list-view .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: #f4f4f5;
+    -fx-graphic-text-gap: 8px;
+    -fx-padding: 5 10 5 10;
+}
+
+.combo-box-popup .list-view .list-cell:filled:hover {
+    -fx-background-color: #2563eb;
+    -fx-text-fill: #ffffff;
+}
+
+.combo-box-popup .list-view .list-cell:filled:selected {
+    -fx-background-color: #1d4ed8;
+    -fx-text-fill: #ffffff;
 }
 
 /* SplitPane */

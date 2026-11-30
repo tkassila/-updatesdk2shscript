@@ -4,6 +4,7 @@ import com.metait.updatesdk2shscript.model.InstalledToolUpdateCandidate;
 import com.metait.updatesdk2shscript.model.ScriptItem;
 import com.metait.updatesdk2shscript.model.SdkToolVersion;
 import com.metait.updatesdk2shscript.model.SdkUpdateCandidate;
+import com.metait.updatesdk2shscript.service.I18n;
 import com.metait.updatesdk2shscript.service.ScriptScanService;
 import com.metait.updatesdk2shscript.service.SdkmanService;
 import com.metait.updatesdk2shscript.service.SettingsService;
@@ -23,6 +24,8 @@ import javafx.fxml.FXML;
 import javafx.geometry.Orientation;
 import javafx.scene.Node;
 import javafx.scene.control.*;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
@@ -30,6 +33,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
+import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.util.Duration;
 
@@ -71,8 +75,14 @@ public class MainController {
     private SdkUpdateCandidate sdkCurrentCandidate;
     private String sdkOriginalContent = "";
 
+    // FXML Elements: Language selection
+    @FXML private ComboBox<I18n.LanguageItem> languageComboBox;
+    @FXML private ComboBox<I18n.LanguageItem> settingsLanguageComboBox;
+    private boolean switchingLanguage = false;
+
     // FXML Elements: Top bar (Root Search Directories)
     private final ObservableList<String> rootDirectoriesList = FXCollections.observableArrayList();
+    @FXML private Label rootDirsTitleLabel;
     @FXML private ListView<String> rootDirectoriesListView;
     @FXML private Label rootDirsCountLabel;
     @FXML private Button manageDirsButton;
@@ -81,10 +91,16 @@ public class MainController {
     @FXML private ProgressBar bottomProgressBar;
     @FXML private Label globalStatusLabel;
 
-    // FXML Elements: TabPane
+    // FXML Elements: TabPane & Tabs
     @FXML private TabPane mainTabPane;
+    @FXML private Tab tabEdit;
+    @FXML private Tab tabSdk;
+    @FXML private Tab tabInstalled;
+    @FXML private Tab tabSettings;
+    @FXML private Tab tabHelp;
 
     // FXML Elements: Tab 1 ("Editoi")
+    @FXML private Label editFoundLabel;
     @FXML private Label editScriptCountLabel;
     @FXML private TextField editSearchField;
     @FXML private ListView<ScriptItem> editScriptListView;
@@ -101,6 +117,7 @@ public class MainController {
     @FXML private HBox sdkBannerBox;
     @FXML private Label sdkBannerLabel;
     @FXML private Button sdkCheckUpdatesButton;
+    @FXML private Label sdkCandidatesTitleLabel;
     @FXML private Label sdkCandidateCountLabel;
     @FXML private TableView<SdkUpdateCandidate> sdkCandidatesTable;
     @FXML private TableColumn<SdkUpdateCandidate, String> colScriptFile;
@@ -127,6 +144,7 @@ public class MainController {
     private final FilteredList<InstalledToolUpdateCandidate> filteredInstalledList = new FilteredList<>(masterInstalledList, p -> true);
     private InstalledToolUpdateCandidate selectedInstalledCandidate;
 
+    @FXML private Label installedHeaderLabel;
     @FXML private TextField installedSearchField;
     @FXML private Button checkInstalledUpdatesButton;
     @FXML private Label installedCountLabel;
@@ -144,11 +162,25 @@ public class MainController {
     @FXML private Button installedUninstallOldButton;
 
     // FXML Elements: Tab 4 ("Asetukset")
+    @FXML private Label settingsTitleLabel;
+    @FXML private Label settingsLangTitleLabel;
+    @FXML private Label settingsLangDescLabel;
+    @FXML private Label settingsEditorTitleLabel;
+    @FXML private Label settingsEditorDescLabel;
     @FXML private TextField settingsExternalEditorField;
     @FXML private Button settingsBrowseEditorButton;
+    @FXML private Label settingsEditorTipLabel;
+    @FXML private Label settingsEditorShortcutLabel;
+    @FXML private Label settingsRootDirsTitleLabel;
+    @FXML private Label settingsRootDirsDescLabel;
+    @FXML private Button settingsManageDirsButton;
     @FXML private Label settingsRootDirsCountLabel;
     @FXML private Button settingsSaveButton;
     @FXML private Label settingsStatusLabel;
+
+    // FXML Elements: Tab 5 ("Ohje")
+    @FXML private Label helpTitleLabel;
+    @FXML private TextArea helpTextArea;
 
     @FXML
     public void initialize() {
@@ -159,11 +191,14 @@ public class MainController {
             bottomProgressBar.visibleProperty().bind(progressBar.visibleProperty());
             bottomProgressBar.progressProperty().bind(progressBar.progressProperty());
         }
+
+        initLanguage();
         initRootDirectories();
         initTab1Edit();
         initTab2Sdk();
         initTab3Installed();
         initTab4Settings();
+        initTab5Help();
         checkSdkmanInstallationStatus();
 
         // Setup Ctrl+E shortcut for both script text areas
@@ -176,6 +211,209 @@ public class MainController {
                     performCheckInstalledToolsUpdates(false);
                 }
             });
+        }
+    }
+
+    private void initLanguage() {
+        String savedLang = settingsService.getLanguage();
+        I18n.LanguageItem currentItem = I18n.getLanguageItem(savedLang);
+        I18n.setLanguage(currentItem.code());
+
+        List<I18n.LanguageItem> languages = I18n.SUPPORTED_LANGUAGES;
+
+        if (languageComboBox != null) {
+            setupLanguageComboBox(languageComboBox, false);
+            languageComboBox.setItems(FXCollections.observableArrayList(languages));
+            languageComboBox.setValue(currentItem);
+            languageComboBox.valueProperty().addListener((obs, oldVal, newVal) -> {
+                if (newVal != null && !newVal.equals(oldVal)) {
+                    changeLanguage(newVal);
+                }
+            });
+        }
+
+        if (settingsLanguageComboBox != null) {
+            setupLanguageComboBox(settingsLanguageComboBox, true);
+            settingsLanguageComboBox.setItems(FXCollections.observableArrayList(languages));
+            settingsLanguageComboBox.setValue(currentItem);
+            settingsLanguageComboBox.valueProperty().addListener((obs, oldVal, newVal) -> {
+                if (newVal != null && !newVal.equals(oldVal)) {
+                    changeLanguage(newVal);
+                }
+            });
+        }
+
+        I18n.addListener(this::applyLanguage);
+        applyLanguage();
+    }
+
+    private void setupLanguageComboBox(ComboBox<I18n.LanguageItem> comboBox, boolean showFullNameInList) {
+        if (comboBox == null) return;
+
+        // Custom cell factory for dropdown popup items
+        comboBox.setCellFactory(lv -> new ListCell<>() {
+            private final ImageView imageView = new ImageView();
+            {
+                imageView.setFitWidth(20);
+                imageView.setFitHeight(14);
+                imageView.setPreserveRatio(true);
+                imageView.setSmooth(true);
+            }
+
+            @Override
+            protected void updateItem(I18n.LanguageItem item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setGraphic(null);
+                } else {
+                    Image flagImg = item.getFlagImage();
+                    if (flagImg != null) {
+                        imageView.setImage(flagImg);
+                        setGraphic(imageView);
+                        setText(" - " + item.code().toUpperCase() + " (" + item.name() + ")");
+                    } else {
+                        setGraphic(null);
+                        setText(item.toString());
+                    }
+                }
+            }
+        });
+
+        // Custom button cell for selected item display on closed ComboBox
+        comboBox.setButtonCell(new ListCell<>() {
+            private final ImageView imageView = new ImageView();
+            {
+                imageView.setFitWidth(20);
+                imageView.setFitHeight(14);
+                imageView.setPreserveRatio(true);
+                imageView.setSmooth(true);
+            }
+
+            @Override
+            protected void updateItem(I18n.LanguageItem item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setGraphic(null);
+                } else {
+                    Image flagImg = item.getFlagImage();
+                    if (flagImg != null) {
+                        imageView.setImage(flagImg);
+                        setGraphic(imageView);
+                        setText(" - " + item.code().toUpperCase());
+                    } else {
+                        setGraphic(null);
+                        setText(item.toString());
+                    }
+                }
+            }
+        });
+    }
+
+    private void changeLanguage(I18n.LanguageItem item) {
+        if (item == null || switchingLanguage) return;
+        switchingLanguage = true;
+        try {
+            if (languageComboBox != null && languageComboBox.getValue() != item) {
+                languageComboBox.setValue(item);
+            }
+            if (settingsLanguageComboBox != null && settingsLanguageComboBox.getValue() != item) {
+                settingsLanguageComboBox.setValue(item);
+            }
+            settingsService.saveLanguage(item.code());
+            I18n.setLanguage(item.code());
+        } finally {
+            switchingLanguage = false;
+        }
+    }
+
+    public void applyLanguage() {
+        Window win = getWindow();
+        if (win instanceof Stage stage) {
+            stage.setTitle(I18n.get("app.title"));
+        }
+
+        // Top bar
+        if (rootDirsTitleLabel != null) rootDirsTitleLabel.setText(I18n.get("root.header"));
+        updateRootDirsCount();
+        if (manageDirsButton != null) manageDirsButton.setText(I18n.get("root.btn.manage"));
+        if (scanButton != null) scanButton.setText(I18n.get("root.btn.scan"));
+
+        // Tabs
+        if (tabEdit != null) tabEdit.setText(I18n.get("tab.edit"));
+        if (tabSdk != null) tabSdk.setText(I18n.get("tab.sdk"));
+        if (tabInstalled != null) tabInstalled.setText(I18n.get("tab.installed"));
+        if (tabSettings != null) tabSettings.setText(I18n.get("tab.settings"));
+        if (tabHelp != null) tabHelp.setText(I18n.get("tab.help"));
+
+        // Tab 1
+        if (editFoundLabel != null) editFoundLabel.setText(I18n.get("tab1.path"));
+        if (editSearchField != null) editSearchField.setPromptText(I18n.get("tab1.search.prompt"));
+        if (editReloadButton != null) editReloadButton.setText(I18n.get("tab1.btn.reload"));
+        if (editOpenExternalButton != null) editOpenExternalButton.setText(I18n.get("tab1.btn.external"));
+        if (editSaveButton != null) editSaveButton.setText(I18n.get("tab1.btn.save"));
+        if (editDirtyBadge != null) editDirtyBadge.setText("● " + I18n.get("tab1.dirty"));
+        if (editContentTextArea != null) editContentTextArea.setPromptText(I18n.get("tab1.search.prompt"));
+        if (editScriptListView != null) editScriptListView.refresh();
+
+        // Tab 2
+        if (sdkCheckUpdatesButton != null) sdkCheckUpdatesButton.setText(I18n.get("tab2.btn.check"));
+        if (sdkCandidatesTitleLabel != null) sdkCandidatesTitleLabel.setText(I18n.get("tab2.col.file") + ":");
+        if (colScriptFile != null) colScriptFile.setText(I18n.get("tab2.col.file"));
+        if (colTool != null) colTool.setText(I18n.get("tab2.col.tool"));
+        if (colCurrentVersion != null) colCurrentVersion.setText(I18n.get("tab2.col.current"));
+        if (colNewerVersion != null) colNewerVersion.setText(I18n.get("tab2.col.newer"));
+        if (colInstallStatus != null) colInstallStatus.setText(I18n.get("tab2.col.status"));
+        if (sdkProposalTitleLabel != null) sdkProposalTitleLabel.setText(I18n.get("tab2.proposal.title"));
+        if (sdkApplyProposalButton != null) sdkApplyProposalButton.setText(I18n.get("tab2.btn.apply"));
+        if (sdkInstallNewVersionButton != null) sdkInstallNewVersionButton.setText(I18n.get("tab2.btn.install"));
+        if (sdkUninstallOldVersionButton != null) sdkUninstallOldVersionButton.setText(I18n.get("tab2.btn.uninstall"));
+        if (sdkReloadButton != null) sdkReloadButton.setText(I18n.get("tab1.btn.reload"));
+        if (sdkSaveButton != null) sdkSaveButton.setText(I18n.get("tab1.btn.save"));
+        if (sdkCandidatesTable != null) sdkCandidatesTable.refresh();
+        if (sdkCandidateCountLabel != null) sdkCandidateCountLabel.setText(I18n.get("tab2.count", updateCandidatesList.size()));
+        checkSdkmanInstallationStatus();
+
+        // Tab 3
+        if (installedHeaderLabel != null) installedHeaderLabel.setText(I18n.get("tab3.col.tool") + ":");
+        if (installedSearchField != null) installedSearchField.setPromptText(I18n.get("tab3.search.prompt"));
+        if (checkInstalledUpdatesButton != null) checkInstalledUpdatesButton.setText(I18n.get("tab3.btn.check"));
+        if (colInstTool != null) colInstTool.setText(I18n.get("tab3.col.tool"));
+        if (colInstCategory != null) colInstCategory.setText(I18n.get("tab3.col.category"));
+        if (colInstMajor != null) colInstMajor.setText(I18n.get("tab3.col.major"));
+        if (colInstInstalledVersion != null) colInstInstalledVersion.setText(I18n.get("tab3.col.installed"));
+        if (colInstNewerVersion != null) colInstNewerVersion.setText(I18n.get("tab3.col.newer"));
+        if (colInstStatus != null) colInstStatus.setText(I18n.get("tab3.col.status"));
+        if (installedUpdatesTable != null) installedUpdatesTable.refresh();
+        updateInstalledCount();
+        if (selectedInstalledCandidate != null) {
+            updateInstalledDetailBox(selectedInstalledCandidate);
+        }
+
+        // Tab 4
+        if (settingsTitleLabel != null) settingsTitleLabel.setText(I18n.get("tab4.title"));
+        if (settingsLangTitleLabel != null) settingsLangTitleLabel.setText(I18n.get("tab4.lang.title"));
+        if (settingsLangDescLabel != null) settingsLangDescLabel.setText(I18n.get("tab4.lang.desc"));
+        if (settingsEditorTitleLabel != null) settingsEditorTitleLabel.setText(I18n.get("tab4.editor.title"));
+        if (settingsEditorDescLabel != null) settingsEditorDescLabel.setText(I18n.get("tab4.editor.desc"));
+        if (settingsExternalEditorField != null) settingsExternalEditorField.setPromptText(I18n.get("tab4.editor.prompt"));
+        if (settingsBrowseEditorButton != null) settingsBrowseEditorButton.setText(I18n.get("tab4.btn.browse"));
+        if (settingsEditorTipLabel != null) settingsEditorTipLabel.setText(I18n.get("tab4.editor.tip"));
+        if (settingsEditorShortcutLabel != null) settingsEditorShortcutLabel.setText(I18n.get("tab4.editor.shortcut_tip"));
+        if (settingsRootDirsTitleLabel != null) settingsRootDirsTitleLabel.setText(I18n.get("tab4.root.title"));
+        if (settingsRootDirsDescLabel != null) settingsRootDirsDescLabel.setText(I18n.get("tab4.root.desc"));
+        if (settingsManageDirsButton != null) settingsManageDirsButton.setText(I18n.get("root.btn.manage"));
+        if (settingsSaveButton != null) settingsSaveButton.setText(I18n.get("tab4.btn.save"));
+
+        // Tab 5
+        if (helpTitleLabel != null) helpTitleLabel.setText(I18n.get("tab5.title"));
+        if (helpTextArea != null) helpTextArea.setText(I18n.get("tab5.help_content"));
+    }
+
+    private void initTab5Help() {
+        if (helpTextArea != null) {
+            helpTextArea.setText(I18n.get("tab5.help_content"));
         }
     }
 
@@ -200,9 +438,14 @@ public class MainController {
 
     private void updateRootDirsCount() {
         int count = rootDirectoriesList.size();
-        rootDirsCountLabel.setText("(" + count + (count == 1 ? " hakemisto tallennettu)" : " hakemistoa tallennettu)"));
+        String text = count == 1
+                ? I18n.get("root.count.single")
+                : I18n.get("root.count", count);
+        if (rootDirsCountLabel != null) {
+            rootDirsCountLabel.setText(text);
+        }
         if (settingsRootDirsCountLabel != null) {
-            settingsRootDirsCountLabel.setText(count + (count == 1 ? " hakemisto tallennettu" : " hakemistoa tallennettu"));
+            settingsRootDirsCountLabel.setText(text);
         }
     }
 
@@ -256,24 +499,22 @@ public class MainController {
                     setTooltip(null);
                     setContextMenu(null);
                 } else {
-                    setText(item.getDisplayName() + (item.isReferenced() ? " (viitattu)" : ""));
+                    setText(item.getDisplayName() + (item.isReferenced() ? " " + I18n.get("tab1.referenced.tag") : ""));
                     if (item.isReferenced()) {
                         List<Path> refFromList = item.getReferencedFromList();
                         String tooltipText;
                         if (!refFromList.isEmpty()) {
                             if (refFromList.size() == 1) {
-                                tooltipText = "Viitattu tiedostosta:\n" + refFromList.get(0).toAbsolutePath()
-                                        + "\n\n(Vinkki: Paina hiirellä pitkään tai klikkaa hiiren kakkospainikkeella avataksesi viittaavan tiedoston ulkoisessa editorissa)";
+                                tooltipText = I18n.get("tab1.tooltip.single", refFromList.get(0).toAbsolutePath());
                             } else {
-                                StringBuilder sb = new StringBuilder("Viitattu tiedostoista:\n");
+                                StringBuilder sb = new StringBuilder();
                                 for (Path p : refFromList) {
                                     sb.append("• ").append(p.toAbsolutePath()).append("\n");
                                 }
-                                sb.append("\n(Vinkki: Paina hiirellä pitkään tai klikkaa hiiren kakkospainikkeella avataksesi viittaavan tiedoston ulkoisessa editorissa)");
-                                tooltipText = sb.toString().trim();
+                                tooltipText = I18n.get("tab1.tooltip.multi", sb.toString().trim());
                             }
                         } else {
-                            tooltipText = "Viitattu toisesta skriptitiedostosta\n(Paina hiirellä pitkään avataksesi ulkoisessa editorissa)";
+                            tooltipText = I18n.get("tab1.tooltip.single", "-");
                         }
                         Tooltip tip = new Tooltip(tooltipText);
                         tip.setShowDelay(Duration.millis(150));
@@ -281,7 +522,7 @@ public class MainController {
 
                         if (item.getReferencedFrom() != null) {
                             ContextMenu contextMenu = new ContextMenu();
-                            MenuItem openRefMenuItem = new MenuItem("📁 Avaa aiempi viittaava tiedosto (" + item.getReferencedFrom().getFileName() + ") ulkoisessa editorissa");
+                            MenuItem openRefMenuItem = new MenuItem(I18n.get("tab1.context.open_ref", item.getReferencedFrom().getFileName()));
                             openRefMenuItem.setOnAction(ev -> openInExternalEditor(item.getReferencedFrom()));
                             contextMenu.getItems().add(openRefMenuItem);
                             setContextMenu(contextMenu);
@@ -365,7 +606,7 @@ public class MainController {
         });
 
         colInstallStatus.setCellValueFactory(data -> new SimpleStringProperty(
-                data.getValue().isNewerVersionInstalled() ? "✓ Asennettu" : "Ei asennettu"
+                data.getValue().isNewerVersionInstalled() ? I18n.get("tab2.status.installed") : I18n.get("tab2.status.not_installed")
         ));
 
         sdkCandidatesTable.setItems(updateCandidatesList);
@@ -388,18 +629,18 @@ public class MainController {
         switch (status) {
             case SDKMAN_NOT_INSTALLED:
                 sdkBannerBox.getStyleClass().setAll("warning-banner");
-                sdkBannerLabel.setText("⚠️ SDKMAN ei ole asennettu! Asenna ensin sdkman (https://sdkman.io).");
+                sdkBannerLabel.setText("⚠️ " + I18n.get("tab2.banner.missing"));
                 sdkCheckUpdatesButton.setDisable(true);
                 break;
             case NO_TOOLS_INSTALLED:
                 sdkBannerBox.getStyleClass().setAll("warning-banner");
-                sdkBannerLabel.setText("⚠️ SDKMAN-ehdokashakemisto on tyhjä. Asenna ensin jokin työkalu sdkman:lla.");
+                sdkBannerLabel.setText("⚠️ " + I18n.get("tab2.banner.no_tools"));
                 sdkCheckUpdatesButton.setDisable(true);
                 break;
             case OK:
                 sdkBannerBox.getStyleClass().setAll("info-banner");
                 List<String> tools = sdkmanService.getInstalledTools();
-                sdkBannerLabel.setText("✓ SDKMAN käytettävissä. Löydetyt työkalut: " + String.join(", ", tools));
+                sdkBannerLabel.setText("✓ SDKMAN: " + String.join(", ", tools));
                 sdkCheckUpdatesButton.setDisable(false);
                 break;
         }
@@ -410,7 +651,7 @@ public class MainController {
     @FXML
     private void handleManageDirectories() {
         Dialog<List<String>> dialog = new Dialog<>();
-        dialog.setTitle("Muokkaa päähakemistolistaa");
+        dialog.setTitle(I18n.get("dialog.manage_dirs.title"));
         dialog.initOwner(getWindow());
 
         // Apply dark theme
@@ -420,27 +661,27 @@ public class MainController {
             );
         }
 
-        dialog.setHeaderText("Hallitse päähakuhakemistoja:\nSkriptejä ja pikakuvakkeita etsitään näistä hakemistoista ja niiden alihakemistoista.");
+        dialog.setHeaderText(I18n.get("dialog.manage_dirs.header") + "\n" + I18n.get("dialog.manage_dirs.desc"));
 
         ObservableList<String> tempDirsList = FXCollections.observableArrayList(rootDirectoriesList);
         ListView<String> dialogListView = new ListView<>(tempDirsList);
         dialogListView.setPrefHeight(230);
         dialogListView.setPrefWidth(550);
 
-        Button btnAdd = new Button("📁 Lisää hakemisto...");
+        Button btnAdd = new Button(I18n.get("dialog.manage_dirs.btn_add"));
         btnAdd.getStyleClass().add("button-primary");
 
-        Button btnChange = new Button("✏️ Vaihda valittu...");
+        Button btnChange = new Button(I18n.get("dialog.manage_dirs.btn_change"));
         btnChange.setDisable(true);
 
-        Button btnRemove = new Button("🗑️ Poista valittu");
+        Button btnRemove = new Button(I18n.get("dialog.manage_dirs.btn_remove"));
         btnRemove.getStyleClass().add("button-warning");
         btnRemove.setDisable(true);
 
-        Button btnMoveUp = new Button("⬆️ Siirrä ylös");
+        Button btnMoveUp = new Button(I18n.get("dialog.manage_dirs.btn_up"));
         btnMoveUp.setDisable(true);
 
-        Button btnMoveDown = new Button("⬇️ Siirrä alas");
+        Button btnMoveDown = new Button(I18n.get("dialog.manage_dirs.btn_down"));
         btnMoveDown.setDisable(true);
 
         // Update button states on selection
@@ -541,8 +782,8 @@ public class MainController {
         HBox.setHgrow(dialogListView, Priority.ALWAYS);
         dialog.getDialogPane().setContent(contentBox);
 
-        ButtonType btnSaveType = new ButtonType("Tallenna ja skannaa", ButtonBar.ButtonData.OK_DONE);
-        ButtonType btnCancelType = new ButtonType("Peruuta", ButtonBar.ButtonData.CANCEL_CLOSE);
+        ButtonType btnSaveType = new ButtonType(I18n.get("dialog.manage_dirs.btn_save_scan"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType btnCancelType = new ButtonType(I18n.get("dialog.manage_dirs.btn_cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
         dialog.getDialogPane().getButtonTypes().setAll(btnSaveType, btnCancelType);
 
         Button okBtn = (Button) dialog.getDialogPane().lookupButton(btnSaveType);
@@ -1177,10 +1418,9 @@ public class MainController {
             String activeTasksDesc = getActiveBackgroundTasksDescription();
             boolean exitAnyway = DialogHelper.showConfirmation(
                     getWindow(),
-                    "Taustaprosessi kesken",
-                    "Taustaprosessi tai palvelu on vielä käynnissä!",
-                    "Seuraava taustatehtävä on parhaillaan suorituksessa:\n\n" + activeTasksDesc +
-                            "\n\nHaluatko lopettaa ohjelman siitä huolimatta?\n(Ohjelman sulkeminen keskeyttää käynnissä olevan tehtävän.)"
+                    I18n.get("dialog.bg_running.title"),
+                    I18n.get("dialog.bg_running.header"),
+                    I18n.get("dialog.bg_running.content", activeTasksDesc)
             );
             if (!exitAnyway) {
                 return false; // User cancelled exit
@@ -1229,9 +1469,9 @@ public class MainController {
 
         DialogHelper.SavePromptResult result = DialogHelper.showSaveConfirmation(
                 getWindow(),
-                "Tallentamattomia muutoksia",
-                "Seuraavissa tiedostoissa on tallentamattomia muutoksia:\n" + sb,
-                "Talletetaanko: kyllä vai ei?"
+                I18n.get("dialog.save_dirty.title"),
+                I18n.get("dialog.save_dirty.header", sb.toString()),
+                I18n.get("dialog.save_dirty.question")
         );
 
         if (result == DialogHelper.SavePromptResult.YES) {
@@ -1521,8 +1761,9 @@ public class MainController {
                     }
                 }
 
-                DialogHelper.showInfo(getWindow(), "Päivitysten tarkistus valmis",
-                        "SDKMAN-työkalujen tarkistus valmistui (" + candidateCount + " päivitystä saatavilla)",
+                DialogHelper.showInfo(getWindow(),
+                        I18n.get("dialog.installed_summary.title"),
+                        I18n.get("dialog.installed_summary.header", candidateCount),
                         dialogMsg.toString().trim());
             }
         });
@@ -1793,13 +2034,16 @@ public class MainController {
     private void handleSettingsSave() {
         String editorPath = settingsExternalEditorField != null ? settingsExternalEditorField.getText() : "";
         settingsService.saveExternalEditor(editorPath);
-        if (settingsStatusLabel != null) {
-            settingsStatusLabel.setText("✓ Asetukset tallennettu onnistuneesti!");
+        if (settingsLanguageComboBox != null && settingsLanguageComboBox.getValue() != null) {
+            settingsService.saveLanguage(settingsLanguageComboBox.getValue().code());
         }
-        DialogHelper.showInfo(getWindow(), "Asetukset tallennettu", "Asetukset tallennettu onnistuneesti",
+        if (settingsStatusLabel != null) {
+            settingsStatusLabel.setText(I18n.get("tab4.saved"));
+        }
+        DialogHelper.showInfo(getWindow(), I18n.get("tab4.title"), I18n.get("tab4.saved"),
                 editorPath.isEmpty()
-                        ? "Ulkoista editoria ei ole määritetty, käytetään järjestelmän oletusohjelmaa."
-                        : "Ulkoiseksi editoriksi tallennettu: " + editorPath);
+                        ? I18n.get("tab4.editor.tip")
+                        : I18n.get("tab4.editor.title") + ": " + editorPath);
     }
 
     /**

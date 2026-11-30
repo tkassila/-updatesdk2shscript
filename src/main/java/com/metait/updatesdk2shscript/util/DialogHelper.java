@@ -1,5 +1,6 @@
 package com.metait.updatesdk2shscript.util;
 
+import com.metait.updatesdk2shscript.service.I18n;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
@@ -23,9 +24,9 @@ public final class DialogHelper {
         alert.setHeaderText(header);
         alert.setContentText(content);
 
-        ButtonType btnYes = new ButtonType("Kyllä", ButtonBar.ButtonData.YES);
-        ButtonType btnNo = new ButtonType("Ei", ButtonBar.ButtonData.NO);
-        ButtonType btnCancel = new ButtonType("Peruuta", ButtonBar.ButtonData.CANCEL_CLOSE);
+        ButtonType btnYes = new ButtonType(I18n.getOrDefault("dialog.save_dirty.yes", "Kyllä"), ButtonBar.ButtonData.YES);
+        ButtonType btnNo = new ButtonType(I18n.getOrDefault("dialog.save_dirty.no", "Ei"), ButtonBar.ButtonData.NO);
+        ButtonType btnCancel = new ButtonType(I18n.getOrDefault("dialog.save_dirty.cancel", "Peruuta"), ButtonBar.ButtonData.CANCEL_CLOSE);
 
         alert.getButtonTypes().setAll(btnYes, btnNo, btnCancel);
 

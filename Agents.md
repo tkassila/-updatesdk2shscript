@@ -208,19 +208,21 @@ Käyttötapaus 2
          - Kysytään: "Haluatko lopettaa ohjelman siitä huolimatta? (Ohjelman sulkeminen keskeyttää käynnissä olevan tehtävän.)"
          - Jos käyttäjä valitsee "Peruuta" / Ei, sulkeminen perutaan (`event.consume()`), ikkuna pysyy auki ja taustatehtävä jatkuu häiriöttä.
          - Jos käyttäjä hyväksyy sulkemisen, kesken olevat tehtävät perutaan hallitusti ja ohjelma tarkistaa vielä mahdolliset tallentamattomat tiedostomuutokset (`confirmCloseIfDirty`).
-    20. SDK-työkalujen tarkistuksen reaaliaikainen tilatieto ja suorituskykykorjaus:
-       - **Suorituskykykorjaus:** Korjattu `VersionParserService`-luokan ei-Java -työkalujen taulukkoparsinta (`NON_JAVA_ENTRY_PATTERN`). Aiempi säännöllinen lauseke aiheutti katastrofaalisen takaisinpaluun (catastrophic regex backtracking) ja 100 % CPU-kuorman tyhjillä/välilyöntejä sisältävillä riveillä (esim. `jarviz`), mikä jumiutti päivitystarkistuksen kokonaan. Lisäksi korjattu pääversionumeron (`MAJORVERSION`) tunnistus versioissa kuten `1.10.18`.
-       - **Reaaliaikainen tilatieto:** Ohjelman alaosan tilapalkkiin (`globalStatusLabel` ja `bottomProgressBar`) päivitetään kunkin työkalun tarkistuksen eteneminen ja tulos reaaliajassa:
-         - Työkalun nimi ja järjestysnumero, esim. `[3/9]: maven`
-         - Asennettu uusin versio (Java-työkalussa ryhmiteltynä Standard, JavaFX ja GraalVM)
-         - Saatavilla oleva uusin versio
-         - Tieto siitä, onko uudempi versio saatavilla vai onko uusin jo käytössä
-       - **Yhteenvetodialogi:** Kun käyttäjä painaa "🔄 Tarkista asennettujen päivitykset" -painiketta, tarkistuksen valmistuttua esitetään kattava yhteenvetodialogi (`DialogHelper.showInfo`), joka listaa kaikki tarkistetut työkalut, asennetut uusimmat versiot ja saatavilla olevat päivitykset.
-    21. Kesken olevien taustaprosessien varoitus ja varmistus ohjelmaa suljettaessa:
-       - Kaikki asynkroniset taustatehtävät (skriptien ja päähakemistojen skannaus, SDKMAN-versioiden ja -päivitysten tarkistus sekä työkalujen asennus ja poisto) rekisteröidään dynaamiseen säieturvalliseen taustatehtävärekisteriin (`activeBackgroundTasks`, `startBackgroundTask`).
-       - Kun käyttäjä yrittää sulkea ohjelman (`stage.setOnCloseRequest`), `confirmExit()` tarkistaa onko jokin taustatehtävä tai -palvelu parhaillaan suorituksessa (`hasActiveBackgroundTasks`).
-       - Jos taustaprosessi on kesken:
-         - Ohjelma keskeyttää sulkemisen ja näyttää varmistusdynaamisen dialogin (`DialogHelper.showConfirmation`), jossa kerrotaan selkeästi mikä taustatehtävä tai palvelu on käynnissä (sekä sen nykyinen reaaliaikainen tilatieto).
-         - Kysytään: "Haluatko lopettaa ohjelman siitä huolimatta? (Ohjelman sulkeminen keskeyttää käynnissä olevan tehtävän.)"
-         - Jos käyttäjä valitsee "Peruuta" / Ei, sulkeminen perutaan (`event.consume()`), ikkuna pysyy auki ja taustatehtävä jatkuu häiriöttä.
-         - Jos käyttäjä hyväksyy sulkemisen, kesken olevat tehtävät perutaan hallitusti ja ohjelma tarkistaa vielä mahdolliset tallentamattomat tiedostomuutokset (`confirmCloseIfDirty`).
+    22. Monikielisyystuki (i18n), ohje-välilehti ja englanninkielinen README.md:
+       - **Englanninkielinen README.md:** Kirjoitettu ammattimainen ja kattava englanninkielinen `README.md`-tiedosto. Dokumentoitu ohjelman tausta, arkkitehtuuri, kaikki 5 välilehteä, pikanäppäimet (`Ctrl+S`, `Ctrl+E`), Windows/Linux/macOS -tuki, ReDoS-suojattu parsinta, kielituki sekä asennus- ja kääntöohjeet (`./mvnw clean test`, `./mvnw javafx:run`).
+       - **Monikielisyyspalvelu (`I18n.java`):** Toteutettu `I18n`-palvelu, joka tukee kuutta (6) kieltä UTF-8 `ResourceBundle` -resurssien kautta:
+         - 🇫🇮 Suomi (`fi`)
+         - 🇬🇧 Englanti (`en`)
+         - 🇸🇪 Ruotsi (`sv`)
+         - 🇩🇪 Saksa (`de`)
+         - 🇫🇷 Ranska (`fr`)
+         - 🇪🇸 Espanja (`es`)
+         - Moduulikonfiguraatioon (`module-info.java`) lisätty `opens com.metait.updatesdk2shscript.i18n;` resurssien saavutettavuuden takaamiseksi.
+       - **Käyttöliittymän kielenvalitsin (`ComboBox`):**
+         - Yläpalkkiin ja Asetukset-välilehdelle sijoitettu `ComboBox<I18n.LanguageItem>`, jonka nimikkeet noudattavat muotoa `lippu - xx kielikoodikirjaimet` (esim. `[Lippu] - FI`).
+         - Koska Linux- ja Windows-käyttöjärjestelmien oletusfontit eivät usein tue monivärisiä Unicoden lippu-emoji -sekvenssejä JavaFX:ssä, luotiin omat tarkat ja terävät PNG-lippugrafiikat (`src/main/resources/com/metait/updatesdk2shscript/flags/{fi,en,sv,de,fr,es}.png`).
+         - ComboBoxeihin toteutettiin kustomoidut `cellFactory` ja `buttonCell` (`setupLanguageComboBox`), jotka renderöivät kunkin maan oikean lippukuvan (`ImageView`) yhdessä kielikoodin ja -nimen kanssa.
+         - Kielen vaihtaminen vaihtaa lennossa (`applyLanguage`) kaikkien välilehtien otsikot, kontrollit, taulukoiden sarakkeet, painikkeet, tilaviestit, vihjeet, dialogit ja ohjeen sisällön ilman ohjelman uudelleenkäynnistystä.
+         - Valinta tallentuu pysyvästi asetuksiin (`SettingsService.saveLanguage`).
+       - **Välilehti 5 ("Ohje" / "Help" jne.):** Lisätty uusi 5. välilehti `tabHelp`, joka esittää selkeän, laajan ja kattavan käyttöohjeen ja pikaoppaan käyttäjän valitsemalla kielellä.
+       - **Yksikkötestaus (`I18nTest.java`):** Testaa jokaisen 6 tuetun kielen kääntämisen, kielikoodien ja lippukuvien latauksen, viestien parametroinnin ja asetusten pysyvyyden. Kaikki 37 yksikkötestiä läpäisevät puhtaasti (100 %).
