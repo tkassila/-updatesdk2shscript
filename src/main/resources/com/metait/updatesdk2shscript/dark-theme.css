@@ -1,0 +1,336 @@
+/* Modern Dark Theme for JavaFX UpdateSdk2ShScript */
+.root {
+    -fx-base: #1e1e24;
+    -fx-background: #18181b;
+    -fx-control-inner-background: #27272a;
+    -fx-control-inner-background-alt: #222226;
+    -fx-accent: #3b82f6;
+    -fx-focus-color: #60a5fa;
+    -fx-faint-focus-color: transparent;
+    -fx-text-base-color: #f4f4f5;
+    -fx-font-family: "Segoe UI", "DejaVu Sans", "Helvetica Neue", sans-serif;
+    -fx-font-size: 13px;
+}
+
+/* TabPane and Tabs */
+.tab-pane .tab-header-area .tab-header-background {
+    -fx-background-color: #18181b;
+    -fx-border-color: #3f3f46;
+    -fx-border-width: 0 0 1 0;
+}
+
+.tab-pane .tab {
+    -fx-background-color: #27272a;
+    -fx-background-insets: 0 1 0 0, 0, 0;
+    -fx-background-radius: 4 4 0 0;
+    -fx-padding: 8 16 8 16;
+}
+
+.tab-pane .tab:selected {
+    -fx-background-color: #3b82f6;
+}
+
+.tab-pane .tab .tab-label {
+    -fx-text-fill: #e4e4e7;
+    -fx-font-weight: bold;
+    -fx-font-size: 13px;
+}
+
+.tab-pane .tab:selected .tab-label {
+    -fx-text-fill: #ffffff;
+}
+
+/* Buttons */
+.button {
+    -fx-background-color: #3f3f46;
+    -fx-text-fill: #fafafa;
+    -fx-background-radius: 6;
+    -fx-padding: 7 14 7 14;
+    -fx-font-weight: bold;
+    -fx-cursor: hand;
+}
+
+.button:hover {
+    -fx-background-color: #52525b;
+}
+
+.button:pressed {
+    -fx-background-color: #27272a;
+}
+
+.button:disabled {
+    -fx-opacity: 0.45;
+}
+
+.button-primary {
+    -fx-background-color: #2563eb;
+    -fx-text-fill: #ffffff;
+}
+
+.button-primary:hover {
+    -fx-background-color: #1d4ed8;
+}
+
+.button-success {
+    -fx-background-color: #16a34a;
+    -fx-text-fill: #ffffff;
+}
+
+.button-success:hover {
+    -fx-background-color: #15803d;
+}
+
+.button-warning {
+    -fx-background-color: #d97706;
+    -fx-text-fill: #ffffff;
+}
+
+.button-warning:hover {
+    -fx-background-color: #b45309;
+}
+
+/* ListView */
+.list-view {
+    -fx-background-color: #18181b;
+    -fx-border-color: #3f3f46;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+}
+
+.list-cell {
+    -fx-background-color: #18181b;
+    -fx-text-fill: #f4f4f5;
+    -fx-padding: 7 10 7 10;
+}
+
+.list-cell:odd {
+    -fx-background-color: #202024;
+}
+
+.list-cell:filled:hover {
+    -fx-background-color: #2e2e38;
+}
+
+.list-cell:filled:selected {
+    -fx-background-color: #1d4ed8;
+    -fx-text-fill: #ffffff;
+}
+
+/* TableView */
+.table-view {
+    -fx-background-color: #18181b;
+    -fx-border-color: #3f3f46;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+}
+
+.table-view .column-header-background {
+    -fx-background-color: #27272a;
+}
+
+.table-view .column-header {
+    -fx-background-color: transparent;
+    -fx-font-weight: bold;
+    -fx-text-fill: #f4f4f5;
+    -fx-padding: 6 8 6 8;
+}
+
+.table-row-cell {
+    -fx-background-color: #18181b;
+    -fx-text-fill: #f4f4f5;
+}
+
+.table-row-cell:odd {
+    -fx-background-color: #202024;
+}
+
+.table-row-cell:selected {
+    -fx-background-color: #1d4ed8;
+    -fx-text-fill: #ffffff;
+}
+
+/* TextArea (Editor) */
+.text-area {
+    -fx-background-color: #18181b;
+    -fx-border-color: #3f3f46;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-font-family: "JetBrains Mono", "Fira Code", "DejaVu Sans Mono", "Consolas", monospace;
+    -fx-font-size: 13px;
+    -fx-text-fill: #f4f4f5;
+}
+
+.text-area .content {
+    -fx-background-color: #18181b;
+    -fx-background-radius: 6;
+}
+
+/* TextFields & ComboBox */
+.text-field, .combo-box {
+    -fx-background-color: #27272a;
+    -fx-text-fill: #f4f4f5;
+    -fx-border-color: #3f3f46;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-padding: 5 8 5 8;
+}
+
+.text-field:focused, .combo-box:focused {
+    -fx-border-color: #3b82f6;
+}
+
+.combo-box .list-cell {
+    -fx-text-fill: #f4f4f5;
+}
+
+/* SplitPane */
+.split-pane {
+    -fx-background-color: transparent;
+}
+
+.split-pane-divider {
+    -fx-background-color: #3f3f46;
+    -fx-padding: 0 2 0 2;
+}
+
+/* Status / Info cards */
+.info-banner {
+    -fx-background-color: #1e293b;
+    -fx-border-color: #38bdf8;
+    -fx-border-width: 1;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 8 12 8 12;
+}
+
+.warning-banner {
+    -fx-background-color: #451a03;
+    -fx-border-color: #f59e0b;
+    -fx-border-width: 1;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 8 12 8 12;
+}
+
+.success-banner {
+    -fx-background-color: #064e3b;
+    -fx-border-color: #10b981;
+    -fx-border-width: 1;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 8 12 8 12;
+}
+
+/* Labels */
+.title-label {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #ffffff;
+}
+
+.status-label {
+    -fx-text-fill: #a1a1aa;
+    -fx-font-size: 12px;
+}
+
+/* Highlight for newer version cells in SDK tools table */
+.table-cell.newer-version-cell {
+    -fx-background-color: #064e3b;
+    -fx-text-fill: #6ee7b7;
+    -fx-font-weight: bold;
+}
+
+.table-row-cell:selected .table-cell.newer-version-cell {
+    -fx-background-color: #047857;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+/* Dialog Pane in dark theme */
+.dialog-pane {
+    -fx-background-color: #18181b;
+}
+
+.dialog-pane > .content.label {
+    -fx-text-fill: #f4f4f5;
+}
+
+.dialog-pane .header-panel {
+    -fx-background-color: #202024;
+}
+
+.dialog-pane .header-panel .label {
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+/* ScrollBar - normal / standard colors */
+.scroll-bar {
+    -fx-base: #ececec;
+    -fx-background-color: #f1f3f5;
+}
+
+.scroll-bar:vertical {
+    -fx-pref-width: 14px;
+}
+
+.scroll-bar:horizontal {
+    -fx-pref-height: 14px;
+}
+
+.scroll-bar .track {
+    -fx-background-color: #f1f3f5;
+    -fx-border-color: #e2e5e9;
+    -fx-border-width: 1px;
+}
+
+.scroll-bar:vertical .track {
+    -fx-border-width: 0 0 0 1px;
+}
+
+.scroll-bar:horizontal .track {
+    -fx-border-width: 1px 0 0 0;
+}
+
+.scroll-bar .thumb {
+    -fx-background-color: #c0c4cc;
+    -fx-background-radius: 4px;
+    -fx-background-insets: 2px;
+}
+
+.scroll-bar .thumb:hover {
+    -fx-background-color: #909399;
+}
+
+.scroll-bar .thumb:pressed {
+    -fx-background-color: #606266;
+}
+
+.scroll-bar .increment-button,
+.scroll-bar .decrement-button {
+    -fx-background-color: #f1f3f5;
+    -fx-padding: 3px;
+}
+
+.scroll-bar .increment-button:hover,
+.scroll-bar .decrement-button:hover {
+    -fx-background-color: #e2e5e9;
+}
+
+.scroll-bar .increment-button:pressed,
+.scroll-bar .decrement-button:pressed {
+    -fx-background-color: #d0d4dc;
+}
+
+.scroll-bar .increment-arrow,
+.scroll-bar .decrement-arrow {
+    -fx-background-color: #4b5563;
+}
+
+.scroll-bar .corner,
+.scroll-pane > .corner,
+.virtual-flow > .corner,
+.table-view .corner,
+.tree-table-view .corner {
+    -fx-background-color: #f1f3f5;
+}
