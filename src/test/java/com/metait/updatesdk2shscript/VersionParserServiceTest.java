@@ -130,4 +130,56 @@ public class VersionParserServiceTest {
         assertTrue(versions.get(0).isInstalled());
         assertTrue(versions.get(0).isDefault());
     }
+
+    @Test
+    public void testFindMissingSdkmanPathsInScripts(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) throws java.io.IOException {
+        java.nio.file.Path sdkmanDir = tempDir.resolve(".sdkman");
+        java.nio.file.Path existingJava = sdkmanDir.resolve("candidates/java/21.0.13-tem");
+        java.nio.file.Files.createDirectories(existingJava);
+        java.nio.file.Path initScript = sdkmanDir.resolve("bin/sdkman-init.sh");
+        java.nio.file.Files.createDirectories(initScript.getParent());
+        java.nio.file.Files.writeString(initScript, "#!/bin/bash\n");
+
+        String scriptContent = """
+                #!/bin/bash
+                # Commented broken path should be ignored:
+                # export JAVA_HOME=$HOME/.sdkman/candidates/java/8.0.0-commented
+                rem set JAVA_HOME=%USERPROFILE%\\.sdkman\\candidates\\java\\8.0.0-rem
+                source "$HOME/.sdkman/bin/sdkman-init.sh"
+                export JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.13-tem"
+                export DYNAMIC_HOME="$HOME/.sdkman/candidates/java/$MY_JAVA_VER"
+                export OLD_JAVA="$HOME/.sdkman/candidates/java/17.0.5-tem"
+                export PATH="$SDKMAN_DIR/candidates/maven/3.8.1/bin:$PATH"
+                export GRADLE_HOME="${SDKMAN_CANDIDATES_DIR}/gradle/7.6"
+                set WIN_JAVA=%USERPROFILE%\\.sdkman\\candidates\\java\\11.0.1-tem
+                """;
+
+        List<VersionParserService.SdkmanPathMatch> missing = parser.findMissingSdkmanPaths(scriptContent, sdkmanDir);
+        assertEquals(4, missing.size(), "Expected 4 missing SDKMAN path references, found: " + missing.size());
+
+        assertEquals("java", missing.get(0).getSdkTool());
+        assertEquals("17.0.5-tem", missing.get(0).getVersionPackage());
+        assertEquals(8, missing.get(0).getLineNumber());
+
+        assertEquals("maven", missing.get(1).getSdkTool());
+        assertEquals("3.8.1", missing.get(1).getVersionPackage());
+
+        assertEquals("gradle", missing.get(2).getSdkTool());
+        assertEquals("7.6", missing.get(2).getVersionPackage());
+
+        assertEquals("java", missing.get(3).getSdkTool());
+        assertEquals("11.0.1-tem", missing.get(3).getVersionPackage());
+
+        // Verify SdkUpdateCandidate.hasScriptError() reflects missing SDKMAN path until cleared
+        com.metait.updatesdk2shscript.model.SdkUpdateCandidate c =
+                new com.metait.updatesdk2shscript.model.SdkUpdateCandidate(
+                        null, tempDir.resolve("test.sh"), 8, missing.get(0).getLine(),
+                        "java", "17.0.5-tem", 0, "", null, "");
+        assertFalse(c.hasScriptError());
+        c.setMissingSdkmanPath(missing.get(0).getRawPath());
+        assertTrue(c.hasMissingSdkmanPath());
+        assertTrue(c.hasScriptError());
+        c.setMissingSdkmanPath(null);
+        assertFalse(c.hasScriptError());
+    }
 }

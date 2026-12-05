@@ -26,4 +26,23 @@ public class SettingsServiceTest {
             service.saveExternalEditor(original);
         }
     }
+
+    @Test
+    public void testFlutterRootDirectorySetting(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) {
+        SettingsService service = new SettingsService();
+        String original = service.getFlutterRootDirectory();
+        try {
+            service.saveFlutterRootDirectory(tempDir.toAbsolutePath().toString());
+            assertEquals(tempDir.toAbsolutePath().normalize().toString(), service.getFlutterRootDirectory());
+
+            // Verify a fresh SettingsService instance (simulating next app launch) reads the saved directory
+            SettingsService freshService = new SettingsService();
+            assertEquals(tempDir.toAbsolutePath().normalize().toString(), freshService.getFlutterRootDirectory());
+
+            service.saveFlutterRootDirectory("");
+            assertEquals("", service.getFlutterRootDirectory());
+        } finally {
+            service.saveFlutterRootDirectory(original);
+        }
+    }
 }

@@ -50,6 +50,7 @@
                             <Label fx:id="editCurrentFileLabel" style="-fx-font-weight: bold;" text="Editori (ei avointa tiedostoa)" />
                             <Label fx:id="editDirtyBadge" style="-fx-text-fill: #f59e0b; -fx-font-weight: bold;" text="● Muokattu" visible="false" />
                             <Region HBox.hgrow="ALWAYS" />
+                            <Button fx:id="editOpenTerminalButton" onAction="#handleEditOpenTerminal" text=">_ Avaa pääte" />
                             <Button fx:id="editReloadButton" onAction="#handleEditReload" text="Palauta alkuperäinen" />
                             <Button fx:id="editOpenExternalButton" onAction="#handleEditOpenExternal" text="Avaa ulkoisessa editorissa" />
                         </HBox>
@@ -116,6 +117,7 @@
                             <Label fx:id="sdkCurrentFileLabel" style="-fx-font-weight: bold;" text="Skriptin sisältö:" />
                             <Label fx:id="sdkDirtyBadge" style="-fx-text-fill: #f59e0b; -fx-font-weight: bold;" text="● Muokattu" visible="false" />
                             <Region HBox.hgrow="ALWAYS" />
+                            <Button fx:id="sdkOpenTerminalButton" onAction="#handleSdkOpenTerminal" text=">_ Avaa pääte" />
                             <Button fx:id="sdkReloadButton" onAction="#handleSdkReload" text="Palauta alkuperäinen" />
                         </HBox>
 
@@ -173,7 +175,46 @@
             </VBox>
         </Tab>
 
-        <!-- TAB 4: Asetukset -->
+        <!-- TAB 4: Flutter jdk -->
+        <Tab fx:id="tabFlutterJdk" text="Flutter jdk">
+            <VBox spacing="10.0">
+                <padding>
+                    <Insets bottom="10.0" left="10.0" right="10.0" top="10.0" />
+                </padding>
+
+                <!-- Top Bar: Open Flutter Root Directory + Scan Subdirectories -->
+                <HBox alignment="CENTER_LEFT" spacing="10.0" style="-fx-background-color: #202024; -fx-padding: 8; -fx-background-radius: 6; -fx-border-color: #3f3f46; -fx-border-radius: 6;">
+                    <Button fx:id="flutterChooseRootDirButton" styleClass="button-primary" onAction="#handleChooseFlutterRootDir" text="📁 Avaa flutter juurihakemisto" />
+                    <Button fx:id="flutterScanSubdirsButton" styleClass="button-success" onAction="#handleCheckFlutterJdk" text="🔍 Skannaa alihakemistot" />
+                    <Label fx:id="flutterRootDirPathLabel" styleClass="status-label" text="(Ei valittua juurihakemistoa)" HBox.hgrow="ALWAYS" />
+                </HBox>
+
+                <!-- FVM status banner -->
+                <HBox fx:id="flutterBannerBox" alignment="CENTER_LEFT" spacing="12.0" styleClass="info-banner">
+                    <Label fx:id="flutterBannerLabel" text="FVM / Flutter JDK: Tarkistetaan..." style="-fx-font-weight: bold;" />
+                    <Region HBox.hgrow="ALWAYS" />
+                    <CheckBox fx:id="flutterShowAllCheckBox" selected="true" text="Näytä myös kunnossa olevat" />
+                </HBox>
+
+                <!-- Header / Count bar -->
+                <HBox alignment="CENTER_LEFT" spacing="10.0">
+                    <Label fx:id="flutterListHeaderLabel" text="Flutter-projektit (fvm flutter config --list -> jdk-dir):" style="-fx-font-weight: bold;" />
+                    <Region HBox.hgrow="ALWAYS" />
+                    <Label fx:id="flutterCountLabel" styleClass="status-label" text="0 puuttuvaa JDK-polkua" />
+                </HBox>
+
+                <!-- Project list with project name on left, full jdk-dir path on right, and action buttons -->
+                <ListView fx:id="flutterJdkListView" VBox.vgrow="ALWAYS" />
+
+                <!-- Detail / Status box at bottom -->
+                <VBox fx:id="flutterDetailBox" spacing="4.0" styleClass="info-banner" visible="false">
+                    <Label fx:id="flutterDetailTitleLabel" style="-fx-font-weight: bold;" text="" />
+                    <Label fx:id="flutterDetailInfoLabel" style="-fx-font-family: monospace;" text="" wrapText="true" />
+                </VBox>
+            </VBox>
+        </Tab>
+
+        <!-- TAB 5: Asetukset -->
         <Tab fx:id="tabSettings" text="Asetukset">
             <VBox spacing="16.0">
                 <padding>

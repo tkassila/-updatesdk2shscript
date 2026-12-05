@@ -1,9 +1,11 @@
 package com.metait.updatesdk2shscript.controller;
 
+import com.metait.updatesdk2shscript.model.FlutterJdkEntry;
 import com.metait.updatesdk2shscript.model.InstalledToolUpdateCandidate;
 import com.metait.updatesdk2shscript.model.ScriptItem;
 import com.metait.updatesdk2shscript.model.SdkToolVersion;
 import com.metait.updatesdk2shscript.model.SdkUpdateCandidate;
+import com.metait.updatesdk2shscript.service.FlutterJdkService;
 import com.metait.updatesdk2shscript.service.I18n;
 import com.metait.updatesdk2shscript.service.ScriptScanService;
 import com.metait.updatesdk2shscript.service.SdkmanService;
@@ -30,6 +32,7 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
@@ -63,11 +66,29 @@ public class MainController {
     private final SdkmanService sdkmanService = new SdkmanService();
     private final VersionParserService versionParserService = new VersionParserService();
     private final VersionComparator versionComparator = new VersionComparator();
+    private final FlutterJdkService flutterJdkService = new FlutterJdkService();
 
     // Data lists
     private final ObservableList<ScriptItem> masterScriptList = FXCollections.observableArrayList();
     private final FilteredList<ScriptItem> filteredScriptList = new FilteredList<>(masterScriptList, p -> true);
     private final ObservableList<SdkUpdateCandidate> updateCandidatesList = FXCollections.observableArrayList();
+
+    private record ScriptErrorInfo(String sdkTool, String missingPackage, String missingSdkmanPath) {
+        String formatTooltip() {
+            StringBuilder sb = new StringBuilder();
+            if (missingPackage != null && !missingPackage.isEmpty()) {
+                sb.append(I18n.get("tab2.tooltip.missing_installed",
+                        sdkTool != null ? sdkTool : "", missingPackage));
+            }
+            if (missingSdkmanPath != null && !missingSdkmanPath.isEmpty()) {
+                if (!sb.isEmpty()) sb.append("\n\n");
+                sb.append(I18n.get("tab2.tooltip.missing_path", missingSdkmanPath));
+            }
+            return sb.toString();
+        }
+    }
+
+    private final Map<Path, ScriptErrorInfo> scriptErrorsByPath = new ConcurrentHashMap<>();
 
     // Track dirty state
     private ScriptItem editCurrentItem;
@@ -96,6 +117,7 @@ public class MainController {
     @FXML private Tab tabEdit;
     @FXML private Tab tabSdk;
     @FXML private Tab tabInstalled;
+    @FXML private Tab tabFlutterJdk;
     @FXML private Tab tabSettings;
     @FXML private Tab tabHelp;
 
@@ -109,6 +131,7 @@ public class MainController {
     @FXML private Label editDirtyBadge;
     @FXML private TextArea editContentTextArea;
     @FXML private Button editSaveButton;
+    @FXML private Button editOpenTerminalButton;
     @FXML private Button editReloadButton;
     @FXML private Button editOpenExternalButton;
     @FXML private Label editStatusLabel;
@@ -136,6 +159,7 @@ public class MainController {
     @FXML private Label sdkDirtyBadge;
     @FXML private TextArea sdkScriptContentTextArea;
     @FXML private Button sdkSaveButton;
+    @FXML private Button sdkOpenTerminalButton;
     @FXML private Button sdkReloadButton;
     @FXML private Label sdkStatusLabel;
 
@@ -161,7 +185,24 @@ public class MainController {
     @FXML private Button installedInstallNewButton;
     @FXML private Button installedUninstallOldButton;
 
-    // FXML Elements: Tab 4 ("Asetukset")
+    // FXML Elements: Tab 4 ("Flutter jdk")
+    private final ObservableList<FlutterJdkEntry> masterFlutterList = FXCollections.observableArrayList();
+    private final FilteredList<FlutterJdkEntry> filteredFlutterList = new FilteredList<>(masterFlutterList, e -> true);
+    private Path flutterRootDirectory;
+    @FXML private Button flutterChooseRootDirButton;
+    @FXML private Button flutterScanSubdirsButton;
+    @FXML private Label flutterRootDirPathLabel;
+    @FXML private HBox flutterBannerBox;
+    @FXML private Label flutterBannerLabel;
+    @FXML private CheckBox flutterShowAllCheckBox;
+    @FXML private Label flutterListHeaderLabel;
+    @FXML private Label flutterCountLabel;
+    @FXML private ListView<FlutterJdkEntry> flutterJdkListView;
+    @FXML private VBox flutterDetailBox;
+    @FXML private Label flutterDetailTitleLabel;
+    @FXML private Label flutterDetailInfoLabel;
+
+    // FXML Elements: Tab 5 ("Asetukset")
     @FXML private Label settingsTitleLabel;
     @FXML private Label settingsLangTitleLabel;
     @FXML private Label settingsLangDescLabel;
@@ -197,18 +238,24 @@ public class MainController {
         initTab1Edit();
         initTab2Sdk();
         initTab3Installed();
+        initTabFlutterJdk();
         initTab4Settings();
         initTab5Help();
         checkSdkmanInstallationStatus();
+        checkFvmStatus();
 
-        // Setup Ctrl+E shortcut for both script text areas
-        setupCtrlEHandler(editContentTextArea, () -> editCurrentItem != null ? editCurrentItem.getResolvedTargetPath() : null);
-        setupCtrlEHandler(sdkScriptContentTextArea, () -> sdkCurrentCandidate != null ? sdkCurrentCandidate.getTargetFile() : null);
+        // Setup Ctrl+E (external editor), Ctrl+T (open terminal), Ctrl+S (save) shortcuts for both script text areas
+        setupEditorShortcuts(editContentTextArea, () -> getEditableFilePath(editCurrentItem), this::handleEditSave);
+        setupEditorShortcuts(sdkScriptContentTextArea, () -> sdkCurrentCandidate != null ? sdkCurrentCandidate.getTargetFile() : null, this::handleSdkSave);
 
         if (mainTabPane != null) {
             mainTabPane.getSelectionModel().selectedIndexProperty().addListener((obs, oldIdx, newIdx) -> {
                 if (newIdx != null && newIdx.intValue() == 2 && masterInstalledList.isEmpty()) {
                     performCheckInstalledToolsUpdates(false);
+                } else if (newIdx != null && newIdx.intValue() == 3 && masterFlutterList.isEmpty()
+                        && flutterRootDirectory != null && Files.isDirectory(flutterRootDirectory)
+                        && flutterJdkService.isFvmAvailable()) {
+                    handleCheckFlutterJdk();
                 }
             });
         }
@@ -344,12 +391,14 @@ public class MainController {
         if (tabEdit != null) tabEdit.setText(I18n.get("tab.edit"));
         if (tabSdk != null) tabSdk.setText(I18n.get("tab.sdk"));
         if (tabInstalled != null) tabInstalled.setText(I18n.get("tab.installed"));
+        if (tabFlutterJdk != null) tabFlutterJdk.setText(I18n.get("tab.flutter_jdk"));
         if (tabSettings != null) tabSettings.setText(I18n.get("tab.settings"));
         if (tabHelp != null) tabHelp.setText(I18n.get("tab.help"));
 
         // Tab 1
         if (editFoundLabel != null) editFoundLabel.setText(I18n.get("tab1.path"));
         if (editSearchField != null) editSearchField.setPromptText(I18n.get("tab1.search.prompt"));
+        if (editOpenTerminalButton != null) editOpenTerminalButton.setText(I18n.get("tab1.btn.terminal"));
         if (editReloadButton != null) editReloadButton.setText(I18n.get("tab1.btn.reload"));
         if (editOpenExternalButton != null) editOpenExternalButton.setText(I18n.get("tab1.btn.external"));
         if (editSaveButton != null) editSaveButton.setText(I18n.get("tab1.btn.save"));
@@ -369,6 +418,7 @@ public class MainController {
         if (sdkApplyProposalButton != null) sdkApplyProposalButton.setText(I18n.get("tab2.btn.apply"));
         if (sdkInstallNewVersionButton != null) sdkInstallNewVersionButton.setText(I18n.get("tab2.btn.install"));
         if (sdkUninstallOldVersionButton != null) sdkUninstallOldVersionButton.setText(I18n.get("tab2.btn.uninstall"));
+        if (sdkOpenTerminalButton != null) sdkOpenTerminalButton.setText(I18n.get("tab1.btn.terminal"));
         if (sdkReloadButton != null) sdkReloadButton.setText(I18n.get("tab1.btn.reload"));
         if (sdkSaveButton != null) sdkSaveButton.setText(I18n.get("tab1.btn.save"));
         if (sdkCandidatesTable != null) sdkCandidatesTable.refresh();
@@ -390,6 +440,16 @@ public class MainController {
         if (selectedInstalledCandidate != null) {
             updateInstalledDetailBox(selectedInstalledCandidate);
         }
+
+        // Tab Flutter jdk
+        if (flutterChooseRootDirButton != null) flutterChooseRootDirButton.setText(I18n.get("flutter.btn.open_root"));
+        if (flutterScanSubdirsButton != null) flutterScanSubdirsButton.setText(I18n.get("flutter.btn.scan_subdirs"));
+        updateFlutterRootDirLabel();
+        if (flutterShowAllCheckBox != null) flutterShowAllCheckBox.setText(I18n.get("flutter.show_all"));
+        if (flutterListHeaderLabel != null) flutterListHeaderLabel.setText(I18n.get("flutter.list_header"));
+        if (flutterJdkListView != null) flutterJdkListView.refresh();
+        updateFlutterCount();
+        checkFvmStatus();
 
         // Tab 4
         if (settingsTitleLabel != null) settingsTitleLabel.setText(I18n.get("tab4.title"));
@@ -498,27 +558,44 @@ public class MainController {
                     setGraphic(null);
                     setTooltip(null);
                     setContextMenu(null);
+                    getStyleClass().remove("missing-installed-cell");
                 } else {
                     setText(item.getDisplayName() + (item.isReferenced() ? " " + I18n.get("tab1.referenced.tag") : ""));
+
+                    ScriptErrorInfo errorInfo = getScriptErrorForItem(item);
+                    if (errorInfo != null) {
+                        if (!getStyleClass().contains("missing-installed-cell")) {
+                            getStyleClass().add("missing-installed-cell");
+                        }
+                    } else {
+                        getStyleClass().remove("missing-installed-cell");
+                    }
+
+                    StringBuilder tooltipBuilder = new StringBuilder();
+                    if (errorInfo != null) {
+                        tooltipBuilder.append(errorInfo.formatTooltip());
+                    }
+
                     if (item.isReferenced()) {
                         List<Path> refFromList = item.getReferencedFromList();
-                        String tooltipText;
+                        String refTooltipText;
                         if (!refFromList.isEmpty()) {
                             if (refFromList.size() == 1) {
-                                tooltipText = I18n.get("tab1.tooltip.single", refFromList.get(0).toAbsolutePath());
+                                refTooltipText = I18n.get("tab1.tooltip.single", refFromList.get(0).toAbsolutePath());
                             } else {
                                 StringBuilder sb = new StringBuilder();
                                 for (Path p : refFromList) {
                                     sb.append("• ").append(p.toAbsolutePath()).append("\n");
                                 }
-                                tooltipText = I18n.get("tab1.tooltip.multi", sb.toString().trim());
+                                refTooltipText = I18n.get("tab1.tooltip.multi", sb.toString().trim());
                             }
                         } else {
-                            tooltipText = I18n.get("tab1.tooltip.single", "-");
+                            refTooltipText = I18n.get("tab1.tooltip.single", "-");
                         }
-                        Tooltip tip = new Tooltip(tooltipText);
-                        tip.setShowDelay(Duration.millis(150));
-                        setTooltip(tip);
+                        if (!tooltipBuilder.isEmpty()) {
+                            tooltipBuilder.append("\n\n");
+                        }
+                        tooltipBuilder.append(refTooltipText);
 
                         if (item.getReferencedFrom() != null) {
                             ContextMenu contextMenu = new ContextMenu();
@@ -530,8 +607,15 @@ public class MainController {
                             setContextMenu(null);
                         }
                     } else {
-                        setTooltip(null);
                         setContextMenu(null);
+                    }
+
+                    if (!tooltipBuilder.isEmpty()) {
+                        Tooltip tip = new Tooltip(tooltipBuilder.toString());
+                        tip.setShowDelay(Duration.millis(150));
+                        setTooltip(tip);
+                    } else {
+                        setTooltip(null);
                     }
                 }
             }
@@ -562,6 +646,57 @@ public class MainController {
 
     private void initTab2Sdk() {
         colScriptFile.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getFileDisplayName()));
+        // Highlight "Skriptitiedosto" cell with red background if the active 'sdk use' package is NOT installed locally
+        colScriptFile.setCellFactory(col -> new TableCell<>() {
+            {
+                tableRowProperty().addListener((obs, oldRow, newRow) -> {
+                    if (newRow != null) {
+                        newRow.itemProperty().addListener((o, oldItem, newItem) -> updateMissingHighlight());
+                    }
+                });
+            }
+
+            private void updateMissingHighlight() {
+                if (isEmpty() || getItem() == null) {
+                    getStyleClass().remove("missing-installed-cell");
+                    setTooltip(null);
+                    return;
+                }
+                SdkUpdateCandidate candidate = getTableRow() != null ? getTableRow().getItem() : null;
+                if (candidate != null && candidate.hasScriptError()) {
+                    if (!getStyleClass().contains("missing-installed-cell")) {
+                        getStyleClass().add("missing-installed-cell");
+                    }
+                    StringBuilder tipText = new StringBuilder();
+                    if (!candidate.isCurrentVersionInstalled()) {
+                        tipText.append(I18n.get("tab2.tooltip.missing_installed",
+                                candidate.getSdkTool(), candidate.getCurrentVersionPackage()));
+                    }
+                    if (candidate.hasMissingSdkmanPath()) {
+                        if (!tipText.isEmpty()) tipText.append("\n\n");
+                        tipText.append(I18n.get("tab2.tooltip.missing_path", candidate.getMissingSdkmanPath()));
+                    }
+                    Tooltip tip = new Tooltip(tipText.toString());
+                    tip.setShowDelay(Duration.millis(150));
+                    setTooltip(tip);
+                } else {
+                    getStyleClass().remove("missing-installed-cell");
+                    setTooltip(null);
+                }
+            }
+
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(item);
+                }
+                updateMissingHighlight();
+            }
+        });
+
         colTool.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getSdkTool()));
         colCurrentVersion.setCellValueFactory(data -> new SimpleStringProperty(data.getValue().getCurrentVersionPackage()));
         colNewerVersion.setCellValueFactory(data -> new SimpleStringProperty(
@@ -605,9 +740,20 @@ public class MainController {
             }
         });
 
-        colInstallStatus.setCellValueFactory(data -> new SimpleStringProperty(
-                data.getValue().isNewerVersionInstalled() ? I18n.get("tab2.status.installed") : I18n.get("tab2.status.not_installed")
-        ));
+        colInstallStatus.setCellValueFactory(data -> {
+            SdkUpdateCandidate c = data.getValue();
+            if (c.getNewerVersion() == null) {
+                if (c.hasMissingSdkmanPath() && c.isCurrentVersionInstalled()) {
+                    return new SimpleStringProperty(I18n.get("tab2.status.path_missing"));
+                }
+                return new SimpleStringProperty(
+                        c.isCurrentVersionInstalled() ? I18n.get("tab2.status.installed") : I18n.get("tab2.status.current_missing")
+                );
+            }
+            return new SimpleStringProperty(
+                    c.isNewerVersionInstalled() ? I18n.get("tab2.status.installed") : I18n.get("tab2.status.not_installed")
+            );
+        });
 
         sdkCandidatesTable.setItems(updateCandidatesList);
         sdkCandidatesTable.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
@@ -808,6 +954,7 @@ public class MainController {
             if (rootDirectoriesList.isEmpty()) {
                 masterScriptList.clear();
                 updateCandidatesList.clear();
+                scriptErrorsByPath.clear();
                 editScriptCountLabel.setText("0 kpl");
                 globalStatusLabel.setText("Kaikki päähakuhakemistot poistettu.");
             } else {
@@ -861,15 +1008,33 @@ public class MainController {
 
     // --- Tab 1: Edit Actions ---
 
+    /**
+     * Resolves the file path that should be shown and edited in Tab 1's editor.
+     * For .desktop (and .url, .sh, .bash, .bat, .cmd, etc.) files, this is always the file itself,
+     * NOT the referenced script target. Only binary Windows .lnk shortcuts fall back to their target.
+     */
+    public Path getEditableFilePath(ScriptItem item) {
+        if (item == null) return null;
+        Path ownPath = item.getPath();
+        if (ownPath != null && ownPath.getFileName() != null
+                && ownPath.getFileName().toString().toLowerCase().endsWith(".lnk")) {
+            Path target = item.getResolvedTargetPath();
+            if (target != null && Files.isRegularFile(target)) {
+                return target;
+            }
+        }
+        return ownPath;
+    }
+
     private void loadEditFile(ScriptItem item) {
-        Path target = item.getResolvedTargetPath();
+        Path target = getEditableFilePath(item);
         if (target == null || !Files.isRegularFile(target)) {
             target = item.getPath();
         }
 
         editCurrentItem = item;
-        editScriptPathLabel.setText("Tiedostopolku: " + target);
-        editCurrentFileLabel.setText("Editori: " + item.getDisplayName());
+        editScriptPathLabel.setText(I18n.get("tab1.path") + " " + target);
+        editCurrentFileLabel.setText(I18n.get("tab1.editor") + " " + item.getDisplayName());
 
         try {
             String content = Files.readString(target, StandardCharsets.UTF_8);
@@ -877,7 +1042,7 @@ public class MainController {
             editOriginalContent = editContentTextArea.getText();
             editDirtyBadge.setVisible(false);
             editSaveButton.setDisable(true);
-            editStatusLabel.setText("Ladattu onnistuneesti (" + Files.size(target) + " tavua)");
+            editStatusLabel.setText(I18n.get("tab1.status.loaded", Files.size(target)));
         } catch (IOException ex) {
             editContentTextArea.setText("");
             editStatusLabel.setText("Virhe luettaessa tiedostoa: " + ex.getMessage());
@@ -888,7 +1053,8 @@ public class MainController {
     @FXML
     private void handleEditSave() {
         if (editCurrentItem == null) return;
-        Path target = editCurrentItem.getResolvedTargetPath();
+        Path target = getEditableFilePath(editCurrentItem);
+        if (target == null) return;
         String newText = editContentTextArea.getText();
 
         try {
@@ -896,10 +1062,35 @@ public class MainController {
             editOriginalContent = newText;
             editDirtyBadge.setVisible(false);
             editSaveButton.setDisable(true);
-            editStatusLabel.setText("✓ Tallennettu: " + target.getFileName());
+            editStatusLabel.setText(I18n.get("tab1.status.saved", target.getFileName()));
+            // Instantly update Tab 1 red-row status for this file and re-check Tab 2 if affected
+            if (sdkmanService.checkStatus() == SdkmanService.SdkmanStatus.OK) {
+                Path normSaved = target.toAbsolutePath().normalize();
+                boolean hadError = scriptErrorsByPath.containsKey(normSaved);
+                refreshScriptErrorForSingleFile(normSaved, newText);
+                if (editScriptListView != null) {
+                    editScriptListView.refresh();
+                }
+                boolean affectsSdkTab = hadError || scriptErrorsByPath.containsKey(normSaved)
+                        || updateCandidatesList.stream().anyMatch(c ->
+                        (c.getTargetFile() != null && c.getTargetFile().toAbsolutePath().normalize().equals(normSaved))
+                                || (c.getScriptItem() != null && c.getScriptItem().getPath().toAbsolutePath().normalize().equals(normSaved)))
+                        || !versionParserService.findSdkUseLines(newText).isEmpty()
+                        || !versionParserService.findSdkmanPathReferences(newText, sdkmanService.getSdkmanDir()).isEmpty();
+                if (affectsSdkTab) {
+                    handleCheckSdkUpdates();
+                }
+            }
         } catch (IOException ex) {
             DialogHelper.showError(getWindow(), "Tallennusvirhe", "Tiedoston tallennus epäonnistui", ex.getMessage());
         }
+    }
+
+    @FXML
+    private void handleEditOpenTerminal() {
+        if (editCurrentItem == null) return;
+        Path target = getEditableFilePath(editCurrentItem);
+        openTerminalForFile(target);
     }
 
     @FXML
@@ -912,7 +1103,7 @@ public class MainController {
     @FXML
     private void handleEditOpenExternal() {
         if (editCurrentItem == null) return;
-        Path target = editCurrentItem.getResolvedTargetPath();
+        Path target = getEditableFilePath(editCurrentItem);
         openInExternalEditor(target);
     }
 
@@ -991,34 +1182,39 @@ public class MainController {
                         }
                     }
 
+                    List<SdkUpdateCandidate> itemCandidates = new ArrayList<>();
                     for (VersionParserService.SdkUseMatch match : matches) {
                         String tool = match.getSdkTool().toLowerCase();
-                        // Check if candidate tool is present in candidates
-                        if (!installedTools.contains(tool)) {
-                            continue;
+                        boolean toolPresent = installedTools.contains(tool);
+                        boolean currentInstalled = toolPresent && sdkmanService.isVersionInstalled(tool, match.getVersionPackage());
+
+                        Optional<SdkToolVersion> newerOpt = Optional.empty();
+                        if (toolPresent) {
+                            Platform.runLater(() -> {
+                                globalStatusLabel.setText("Tarkistetaan työkalua: " + tool + " (" + match.getVersionPackage() + ") skriptissä " + item.getDisplayName() + "...");
+                            });
+
+                            // Fetch 'sdk list <tool>'
+                            String listOutput = sdkmanService.getSdkListOutput(tool);
+                            List<SdkToolVersion> available = versionParserService.parseSdkListOutput(tool, listOutput, match.getGrepOption());
+
+                            // Compare to find newer version
+                            newerOpt = versionComparator.findNewerVersion(
+                                    match.getVersionPackage(),
+                                    match.getMajorVersion(),
+                                    match.getExactVersion(),
+                                    available
+                            );
                         }
 
-                        Platform.runLater(() -> {
-                            globalStatusLabel.setText("Tarkistetaan työkalua: " + tool + " (" + match.getVersionPackage() + ") skriptissä " + item.getDisplayName() + "...");
-                        });
+                        if (newerOpt.isPresent() || !currentInstalled) {
+                            SdkToolVersion newer = newerOpt.orElse(null);
+                            String proposedLine = newer != null
+                                    ? "sdk use " + tool + " " + newer.getVersionPackage()
+                                    : "";
 
-                        // Fetch 'sdk list <tool>'
-                        String listOutput = sdkmanService.getSdkListOutput(tool);
-                        List<SdkToolVersion> available = versionParserService.parseSdkListOutput(tool, listOutput, match.getGrepOption());
-
-                        // Compare to find newer version
-                        Optional<SdkToolVersion> newerOpt = versionComparator.findNewerVersion(
-                                match.getVersionPackage(),
-                                match.getMajorVersion(),
-                                match.getExactVersion(),
-                                available
-                        );
-
-                        if (newerOpt.isPresent()) {
-                            SdkToolVersion newer = newerOpt.get();
-                            String proposedLine = "sdk use " + tool + " " + newer.getVersionPackage();
-
-                            boolean installed = newer.isInstalled() || sdkmanService.isVersionInstalled(tool, newer.getVersionPackage());
+                            boolean newerInstalled = newer != null
+                                    && (newer.isInstalled() || sdkmanService.isVersionInstalled(tool, newer.getVersionPackage()));
                             SdkUpdateCandidate candidate = new SdkUpdateCandidate(
                                     item,
                                     actualTargetFile,
@@ -1031,10 +1227,81 @@ public class MainController {
                                     newer,
                                     proposedLine
                             );
-                            candidate.setNewerVersionInstalled(installed);
-                            candidates.add(candidate);
+                            candidate.setNewerVersionInstalled(newerInstalled);
+                            candidate.setCurrentVersionInstalled(currentInstalled);
+                            itemCandidates.add(candidate);
                         }
                     }
+
+                    // Also check for non-existent SDKMAN path references inside the script content
+                    Path sdkmanDir = sdkmanService.getSdkmanDir();
+                    List<VersionParserService.SdkmanPathMatch> missingPaths = new ArrayList<>(
+                            versionParserService.findMissingSdkmanPaths(content, sdkmanDir));
+                    Path missingPathFile = targetFile;
+
+                    // Also check own shortcut file (e.g. .desktop or .url) if distinct from targetFile
+                    Path ownPath = item.getPath();
+                    if (ownPath != null && !ownPath.equals(targetFile) && Files.isRegularFile(ownPath)) {
+                        String ownName = ownPath.getFileName() != null ? ownPath.getFileName().toString().toLowerCase() : "";
+                        if (!ownName.endsWith(".lnk")) {
+                            try {
+                                String ownContent = Files.readString(ownPath, StandardCharsets.UTF_8);
+                                List<VersionParserService.SdkmanPathMatch> ownMissing =
+                                        versionParserService.findMissingSdkmanPaths(ownContent, sdkmanDir);
+                                for (VersionParserService.SdkmanPathMatch pm : ownMissing) {
+                                    SdkUpdateCandidate ownPathCandidate = new SdkUpdateCandidate(
+                                            item,
+                                            ownPath,
+                                            pm.getLineNumber(),
+                                            pm.getLine(),
+                                            pm.getSdkTool(),
+                                            pm.getVersionPackage(),
+                                            0,
+                                            "",
+                                            null,
+                                            ""
+                                    );
+                                    ownPathCandidate.setCurrentVersionInstalled(true);
+                                    ownPathCandidate.setMissingSdkmanPath(pm.getRawPath());
+                                    itemCandidates.add(ownPathCandidate);
+                                }
+                            } catch (IOException ignored) {}
+                        }
+                    }
+
+                    if (missingPaths.isEmpty() && !actualTargetFile.equals(targetFile) && Files.isRegularFile(actualTargetFile)) {
+                        String actualContent = Files.readString(actualTargetFile, StandardCharsets.UTF_8);
+                        missingPaths.addAll(versionParserService.findMissingSdkmanPaths(actualContent, sdkmanDir));
+                        missingPathFile = actualTargetFile;
+                    }
+
+                    if (!missingPaths.isEmpty()) {
+                        String firstMissingPath = missingPaths.get(0).getRawPath();
+                        for (SdkUpdateCandidate existing : itemCandidates) {
+                            if (!existing.hasMissingSdkmanPath()) {
+                                existing.setMissingSdkmanPath(firstMissingPath);
+                            }
+                        }
+                        for (VersionParserService.SdkmanPathMatch pm : missingPaths) {
+                            SdkUpdateCandidate pathCandidate = new SdkUpdateCandidate(
+                                    item,
+                                    missingPathFile,
+                                    pm.getLineNumber(),
+                                    pm.getLine(),
+                                    pm.getSdkTool(),
+                                    pm.getVersionPackage(),
+                                    0,
+                                    "",
+                                    null,
+                                    ""
+                            );
+                            pathCandidate.setCurrentVersionInstalled(true);
+                            pathCandidate.setMissingSdkmanPath(pm.getRawPath());
+                            itemCandidates.add(pathCandidate);
+                        }
+                    }
+
+                    candidates.addAll(itemCandidates);
                 }
                 return candidates;
             }
@@ -1044,6 +1311,10 @@ public class MainController {
             TableScrollState scrollState = captureTableScrollState();
             List<SdkUpdateCandidate> candidates = checkTask.getValue();
             updateCandidatesList.setAll(candidates);
+            rebuildScriptErrorsFromCandidates(candidates);
+            if (editScriptListView != null) {
+                editScriptListView.refresh();
+            }
             sdkCandidateCountLabel.setText(candidates.size() + " päivitystä saatavilla");
             setBusy(false, "✓ SDKMAN-tarkistus valmis: " + candidates.size() + " päivitysehdotusta skripteihin (" + masterScriptList.size() + " skriptiä tarkistettu).");
             restoreTableScrollState(scrollState);
@@ -1055,6 +1326,61 @@ public class MainController {
         });
 
         startBackgroundTask(checkTask, "Skriptien SDKMAN-versiopäivitysten tarkistus");
+    }
+
+    private void rebuildScriptErrorsFromCandidates(List<SdkUpdateCandidate> candidates) {
+        scriptErrorsByPath.clear();
+        if (candidates == null) return;
+        for (SdkUpdateCandidate c : candidates) {
+            if (!c.hasScriptError() || c.getTargetFile() == null) continue;
+            Path normPath = c.getTargetFile().toAbsolutePath().normalize();
+            String missingPkg = !c.isCurrentVersionInstalled() ? c.getCurrentVersionPackage() : null;
+            String missingPath = c.hasMissingSdkmanPath() ? c.getMissingSdkmanPath() : null;
+            scriptErrorsByPath.merge(normPath,
+                    new ScriptErrorInfo(c.getSdkTool(), missingPkg, missingPath),
+                    (oldInfo, newInfo) -> new ScriptErrorInfo(
+                            oldInfo.sdkTool() != null ? oldInfo.sdkTool() : newInfo.sdkTool(),
+                            oldInfo.missingPackage() != null ? oldInfo.missingPackage() : newInfo.missingPackage(),
+                            oldInfo.missingSdkmanPath() != null ? oldInfo.missingSdkmanPath() : newInfo.missingSdkmanPath()
+                    ));
+        }
+    }
+
+    private ScriptErrorInfo getScriptErrorForItem(ScriptItem item) {
+        if (item == null) return null;
+        Path editablePath = getEditableFilePath(item);
+        if (editablePath != null) {
+            ScriptErrorInfo info = scriptErrorsByPath.get(editablePath.toAbsolutePath().normalize());
+            if (info != null) {
+                return info;
+            }
+        }
+        return null;
+    }
+
+    private void refreshScriptErrorForSingleFile(Path normFile, String content) {
+        if (normFile == null) return;
+        String missingTool = null;
+        String missingPkg = null;
+        for (VersionParserService.SdkUseMatch m : versionParserService.findSdkUseLines(content)) {
+            String tool = m.getSdkTool().toLowerCase();
+            if (!sdkmanService.isVersionInstalled(tool, m.getVersionPackage())) {
+                missingTool = tool;
+                missingPkg = m.getVersionPackage();
+                break;
+            }
+        }
+        List<VersionParserService.SdkmanPathMatch> missingPaths =
+                versionParserService.findMissingSdkmanPaths(content, sdkmanService.getSdkmanDir());
+        String missingPath = missingPaths.isEmpty() ? null : missingPaths.get(0).getRawPath();
+        if (missingTool == null && !missingPaths.isEmpty()) {
+            missingTool = missingPaths.get(0).getSdkTool();
+        }
+        if (missingPkg != null || missingPath != null) {
+            scriptErrorsByPath.put(normFile, new ScriptErrorInfo(missingTool, missingPkg, missingPath));
+        } else {
+            scriptErrorsByPath.remove(normFile);
+        }
     }
 
     private void loadSdkCandidate(SdkUpdateCandidate candidate) {
@@ -1070,22 +1396,57 @@ public class MainController {
             sdkSaveButton.setDisable(true);
 
             // Configure Proposal Box
+            boolean isPathOnlyRow = candidate.getNewerVersion() == null && candidate.hasMissingSdkmanPath() && candidate.isCurrentVersionInstalled();
+            boolean currentInstalled = isPathOnlyRow
+                    ? true
+                    : sdkmanService.isVersionInstalled(candidate.getSdkTool(), candidate.getCurrentVersionPackage());
+            candidate.setCurrentVersionInstalled(currentInstalled);
+
+            List<VersionParserService.SdkmanPathMatch> currentMissingPaths =
+                    versionParserService.findMissingSdkmanPaths(content, sdkmanService.getSdkmanDir());
+            if (!currentMissingPaths.isEmpty()) {
+                if (!candidate.hasMissingSdkmanPath()) {
+                    candidate.setMissingSdkmanPath(currentMissingPaths.get(0).getRawPath());
+                }
+            } else if (isPathOnlyRow) {
+                candidate.setMissingSdkmanPath(null);
+            }
+
             sdkProposalBox.setVisible(true);
-            sdkProposalTitleLabel.setText("Päivitysehdotus työkalulle '" + candidate.getSdkTool() + "':");
-            sdkProposalDiffLabel.setText(String.format("Alkuperäinen: %s%nEhdotus:      %s",
-                    candidate.getOriginalLine().trim(),
-                    candidate.getProposedLine().trim()));
+            boolean hasNewer = candidate.getNewerVersion() != null;
+            if (hasNewer) {
+                String warnSuffix = !currentInstalled ? " (⚠️ nykyinen paketti ei asennettu)"
+                        : (candidate.hasMissingSdkmanPath() ? " (⚠️ puuttuva SDKMAN-polku)" : "");
+                sdkProposalTitleLabel.setText("Päivitysehdotus työkalulle '" + candidate.getSdkTool() + "'" + warnSuffix + ":");
+                sdkProposalDiffLabel.setText(String.format("Alkuperäinen: %s%nEhdotus:      %s",
+                        candidate.getOriginalLine().trim(),
+                        candidate.getProposedLine().trim()));
+            } else if (candidate.hasMissingSdkmanPath()) {
+                sdkProposalTitleLabel.setText("⚠️ Olematon SDKMAN-polku (rivi " + candidate.getLineNumber() + "): " + candidate.getMissingSdkmanPath());
+                sdkProposalDiffLabel.setText("Rivi: " + candidate.getOriginalLine().trim()
+                        + "\n" + I18n.get("tab2.tooltip.missing_path", candidate.getMissingSdkmanPath()));
+            } else {
+                sdkProposalTitleLabel.setText("⚠️ Paketti ei ole asennettu: " + candidate.getSdkTool() + " " + candidate.getCurrentVersionPackage());
+                sdkProposalDiffLabel.setText("Alkuperäinen: " + candidate.getOriginalLine().trim()
+                        + "\n" + I18n.get("tab2.tooltip.missing_installed", candidate.getSdkTool(), candidate.getCurrentVersionPackage()));
+            }
 
             TableScrollState scrollState = captureTableScrollState();
-            boolean installed = candidate.isNewerVersionInstalled() ||
-                    sdkmanService.isVersionInstalled(candidate.getSdkTool(), candidate.getNewerVersion().getVersionPackage());
-            candidate.setNewerVersionInstalled(installed);
+            boolean newerInstalled = hasNewer && (candidate.isNewerVersionInstalled()
+                    || sdkmanService.isVersionInstalled(candidate.getSdkTool(), candidate.getNewerVersion().getVersionPackage()));
+            candidate.setNewerVersionInstalled(newerInstalled);
             sdkCandidatesTable.refresh();
             restoreTableScrollState(scrollState);
 
             updateSdkActionButtonsState();
 
-            sdkStatusLabel.setText(installed ? "✓ Uusi versio on jo asennettuna paikallisesti." : "Huom: Uutta versiota ei ole vielä asennettu sdkman:lla.");
+            if (!currentInstalled) {
+                sdkStatusLabel.setText(I18n.get("tab2.tooltip.missing_installed", candidate.getSdkTool(), candidate.getCurrentVersionPackage()));
+            } else if (candidate.hasMissingSdkmanPath()) {
+                sdkStatusLabel.setText(I18n.get("tab2.tooltip.missing_path", candidate.getMissingSdkmanPath()));
+            } else {
+                sdkStatusLabel.setText(newerInstalled ? "✓ Uusi versio on jo asennettuna paikallisesti." : "Huom: Uutta versiota ei ole vielä asennettu sdkman:lla.");
+            }
         } catch (IOException ex) {
             sdkScriptContentTextArea.setText("");
             DialogHelper.showError(getWindow(), "Virhe", "Tiedostoa ei voitu avata", ex.getMessage());
@@ -1099,10 +1460,11 @@ public class MainController {
         String[] lines = content.split("\\r?\\n");
         for (String line : lines) {
             String trimmed = line.trim();
-            if (trimmed.startsWith("#") || trimmed.toLowerCase().startsWith("rem ") || trimmed.toLowerCase().startsWith("::")) {
+            String lowerTrimmed = trimmed.toLowerCase();
+            if (trimmed.startsWith("#") || lowerTrimmed.startsWith("rem ") || lowerTrimmed.startsWith("@rem ") || trimmed.startsWith("::")) {
                 continue; // Ohitetaan kommenttirivit
             }
-            Pattern p = Pattern.compile("^\\s*sdk\\s+use\\s+" + Pattern.quote(tool) + "\\s+" + Pattern.quote(versionPackage) + "(\\s|$|#)", Pattern.CASE_INSENSITIVE);
+            Pattern p = Pattern.compile("^\\s*@?(?:call\\s+)?sdk\\s+use\\s+" + Pattern.quote(tool) + "\\s+" + Pattern.quote(versionPackage) + "(\\s|$|#|&|rem\\b)", Pattern.CASE_INSENSITIVE);
             if (p.matcher(line).find()) {
                 return true;
             }
@@ -1112,6 +1474,8 @@ public class MainController {
 
     private void updateSdkActionButtonsState() {
         if (sdkCurrentCandidate == null) {
+            sdkApplyProposalButton.setVisible(false);
+            sdkApplyProposalButton.setDisable(true);
             sdkInstallNewVersionButton.setVisible(false);
             sdkInstallNewVersionButton.setDisable(true);
             sdkUninstallOldVersionButton.setVisible(false);
@@ -1132,9 +1496,13 @@ public class MainController {
         String currentEditorContent = sdkScriptContentTextArea.getText();
         boolean oldVersionActiveInScript = isVersionActiveInScript(currentEditorContent, tool, oldPkg);
 
+        // "Päivitä rivi editoriin" painonappi
+        sdkApplyProposalButton.setVisible(newerAvailableOrInstalled);
+        sdkApplyProposalButton.setDisable(!newerAvailableOrInstalled);
+
         // "Asenna uusi versio..." painonappi
-        sdkInstallNewVersionButton.setVisible(!newerInstalled);
-        sdkInstallNewVersionButton.setDisable(newerInstalled);
+        sdkInstallNewVersionButton.setVisible(newerAvailableOrInstalled && !newerInstalled);
+        sdkInstallNewVersionButton.setDisable(!newerAvailableOrInstalled || newerInstalled);
 
         // "Poista vanha versio..." painonappi:
         // aktiivisena vain jos skriptitiedostossa vanha versio aktiivisena ja uudempi sdkman työkaluversio saatavissa tai juuri asennettuna.
@@ -1156,8 +1524,8 @@ public class MainController {
 
         if (newPkg.isEmpty()) return;
 
-        // First attempt: match by 'sdk use <tool> <currentPkg>' with flexible whitespace
-        Pattern p = Pattern.compile("(?m)^(\\s*sdk\\s+use\\s+" + Pattern.quote(tool) + "\\s+)" + Pattern.quote(currentPkg));
+        // First attempt: match by '[@][call ]sdk use <tool> <currentPkg>' with flexible whitespace
+        Pattern p = Pattern.compile("(?im)^(\\s*@?(?:call\\s+)?sdk\\s+use\\s+" + Pattern.quote(tool) + "\\s+)" + Pattern.quote(currentPkg));
         Matcher m = p.matcher(currentContent);
 
         String updated;
@@ -1206,6 +1574,12 @@ public class MainController {
         } catch (IOException ex) {
             DialogHelper.showError(getWindow(), "Tallennusvirhe", "Tiedoston tallennus epäonnistui", ex.getMessage());
         }
+    }
+
+    @FXML
+    private void handleSdkOpenTerminal() {
+        if (sdkCurrentCandidate == null) return;
+        openTerminalForFile(sdkCurrentCandidate.getTargetFile());
     }
 
     @FXML
@@ -1267,7 +1641,7 @@ public class MainController {
 
     private void askToUninstallOldVersion(String tool, String oldVersionPkg) {
         if (oldVersionPkg == null || oldVersionPkg.trim().isEmpty()) {
-            handleCheckSdkUpdates();
+            refreshAllAfterSdkChange(false);
             return;
         }
 
@@ -1291,18 +1665,46 @@ public class MainController {
                 DialogHelper.showInfo(getWindow(), "Poisto valmis",
                         "Vanha versio poistettu",
                         "Työkalun " + tool + " vanha versio " + oldVersionPkg + " on poistettu.");
-                handleCheckSdkUpdates();
+                refreshAllAfterSdkChange(false);
             });
 
             uninstallTask.setOnFailed(ev -> {
                 setBusy(false, "Vanhan version poisto epäonnistui.");
                 DialogHelper.showError(getWindow(), "Virhe", "Vanhan version poisto epäonnistui", uninstallTask.getException().getMessage());
-                handleCheckSdkUpdates();
+                refreshAllAfterSdkChange(false);
             });
 
-            startBackgroundTask(uninstallTask, "SDKMAN-työkalun poisto: " + tool + " " + oldVersionPkg);
+            startBackgroundTask(uninstallTask, "SDKMAN-työkalun poisto: " + tool + " " + oldPkgSafe(oldVersionPkg));
         } else {
+            refreshAllAfterSdkChange(false);
+        }
+    }
+
+    private String oldPkgSafe(String pkg) {
+        return pkg != null ? pkg : "";
+    }
+
+    /**
+     * Re-scans scripts (Tab 1 & Tab 2), Flutter projects (Tab 4), and installed tools (Tab 3)
+     * whenever an SDKMAN package is installed or uninstalled so any broken paths or missing
+     * 'sdk use' packages are immediately highlighted in red.
+     */
+    private void refreshAllAfterSdkChange(boolean forceRefreshInstalledTab) {
+        sdkmanService.clearCache();
+
+        // 1. Re-scan scripts for missing 'sdk use' packages and broken SDKMAN paths (Tab 1 & Tab 2 -> red highlight)
+        if (!masterScriptList.isEmpty() && sdkmanService.checkStatus() == SdkmanService.SdkmanStatus.OK) {
             handleCheckSdkUpdates();
+        }
+
+        // 2. Re-scan Flutter projects for missing 'jdk-dir' paths (Tab 4 -> red highlight) and newer/non-fx replacements
+        if (flutterRootDirectory != null && Files.isDirectory(flutterRootDirectory) && flutterJdkService.isFvmAvailable()) {
+            handleCheckFlutterJdk();
+        }
+
+        // 3. Refresh Installed Tools table (Tab 3) silently if already loaded or triggered from Tab 3
+        if (forceRefreshInstalledTab || !masterInstalledList.isEmpty()) {
+            performCheckInstalledToolsUpdates(false);
         }
     }
 
@@ -1329,7 +1731,7 @@ public class MainController {
             setBusy(false, "Vanha versio poistettu!");
             sdkmanService.clearCache();
             DialogHelper.showInfo(getWindow(), "Poisto valmis", "Vanha versio poistettu onnistuneesti", uninstallTask.getValue());
-            handleCheckSdkUpdates();
+            refreshAllAfterSdkChange(false);
         });
 
         uninstallTask.setOnFailed(e -> {
@@ -1344,17 +1746,24 @@ public class MainController {
 
     private void setBusy(boolean busy, String message) {
         Platform.runLater(() -> {
-            progressBar.setVisible(busy);
-            scanButton.setDisable(busy);
+            boolean effectiveBusy = busy || activeBackgroundTasks.keySet().stream().anyMatch(Task::isRunning);
+            if (progressBar != null) progressBar.setVisible(effectiveBusy);
+            if (scanButton != null) scanButton.setDisable(effectiveBusy);
             // manageDirsButton is kept enabled so user can always edit directory list
             if (manageDirsButton != null) {
                 manageDirsButton.setDisable(false);
             }
-            sdkCheckUpdatesButton.setDisable(busy);
+            if (sdkCheckUpdatesButton != null) sdkCheckUpdatesButton.setDisable(effectiveBusy);
             if (checkInstalledUpdatesButton != null) {
-                checkInstalledUpdatesButton.setDisable(busy);
+                checkInstalledUpdatesButton.setDisable(effectiveBusy);
             }
-            globalStatusLabel.setText(message);
+            if (flutterChooseRootDirButton != null) {
+                flutterChooseRootDirButton.setDisable(effectiveBusy);
+            }
+            if (flutterScanSubdirsButton != null) {
+                flutterScanSubdirsButton.setDisable(effectiveBusy || !flutterJdkService.isFvmAvailable());
+            }
+            if (globalStatusLabel != null) globalStatusLabel.setText(message);
         });
     }
 
@@ -1576,15 +1985,15 @@ public class MainController {
             @Override
             protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
+                getStyleClass().removeAll("status-installed-cell", "status-available-cell");
                 if (empty || item == null) {
                     setText(null);
-                    setStyle("");
                 } else {
                     setText(item);
                     if ("Asennettu".equals(item)) {
-                        setStyle("-fx-text-fill: #4ade80; -fx-font-weight: bold;");
+                        getStyleClass().add("status-installed-cell");
                     } else {
-                        setStyle("-fx-text-fill: #38bdf8; -fx-font-weight: bold;");
+                        getStyleClass().add("status-available-cell");
                     }
                 }
             }
@@ -1868,8 +2277,7 @@ public class MainController {
 
     private void askToUninstallOldVersionFromInstalledTab(String tool, String oldPkg) {
         if (oldPkg == null || oldPkg.trim().isEmpty()) {
-            handleCheckInstalledToolsUpdates();
-            handleCheckSdkUpdates();
+            refreshAllAfterSdkChange(true);
             return;
         }
 
@@ -1893,21 +2301,18 @@ public class MainController {
                 DialogHelper.showInfo(getWindow(), "Poisto valmis",
                         "Vanha versio poistettu",
                         "Työkalun " + tool + " vanha versio " + oldPkg + " on poistettu.");
-                handleCheckInstalledToolsUpdates();
-                handleCheckSdkUpdates();
+                refreshAllAfterSdkChange(true);
             });
 
             uninstallTask.setOnFailed(ev -> {
                 setBusy(false, "Vanhan version poisto epäonnistui.");
                 DialogHelper.showError(getWindow(), "Virhe", "Vanhan version poisto epäonnistui", uninstallTask.getException().getMessage());
-                handleCheckInstalledToolsUpdates();
-                handleCheckSdkUpdates();
+                refreshAllAfterSdkChange(true);
             });
 
             startBackgroundTask(uninstallTask, "SDKMAN-työkalun poisto (Asennetut-välilehti): " + tool + " " + oldPkg);
         } else {
-            handleCheckInstalledToolsUpdates();
-            handleCheckSdkUpdates();
+            refreshAllAfterSdkChange(true);
         }
     }
 
@@ -1934,8 +2339,7 @@ public class MainController {
             sdkmanService.clearCache();
             setBusy(false, "Versio poistettu!");
             DialogHelper.showInfo(getWindow(), "Poisto valmis", "Versio poistettu onnistuneesti", uninstallTask.getValue());
-            handleCheckInstalledToolsUpdates();
-            handleCheckSdkUpdates();
+            refreshAllAfterSdkChange(true);
         });
 
         uninstallTask.setOnFailed(e -> {
@@ -2047,6 +2451,29 @@ public class MainController {
     }
 
     /**
+     * Opens an OS-specific terminal (Linux: bash, Windows: cmd.exe, macOS: Terminal)
+     * in the directory containing the given file.
+     */
+    public void openTerminalForFile(Path file) {
+        Path dir = OsHelper.resolveWorkingDirectory(file);
+        if (dir == null || !Files.isDirectory(dir)) {
+            DialogHelper.showError(getWindow(), "Virhe", "Hakemistoa ei löydy",
+                    "Tiedoston hakemistoa ei voitu määrittää:\n" + file);
+            return;
+        }
+        try {
+            OsHelper.openTerminalInDirectory(dir);
+            if (globalStatusLabel != null) {
+                globalStatusLabel.setText(I18n.get("status.opened_terminal", dir.toString()));
+            }
+        } catch (IOException ex) {
+            DialogHelper.showError(getWindow(), "Avaus epäonnistui",
+                    "Päätteen käynnistys epäonnistui hakemistoon:\n" + dir,
+                    ex.getMessage());
+        }
+    }
+
+    /**
      * Opens the given target file in the configured external editor, or falls back to system default.
      */
     public void openInExternalEditor(Path target) {
@@ -2064,14 +2491,9 @@ public class MainController {
                 new ProcessBuilder(command).start();
                 globalStatusLabel.setText("✓ Avattu editorissa (" + customEditor + "): " + target.getFileName());
             } else {
-                if (OsHelper.isWindows()) {
-                    new ProcessBuilder("cmd.exe", "/c", "start", "", target.toAbsolutePath().toString()).start();
-                } else if (OsHelper.isMac()) {
-                    new ProcessBuilder("open", target.toAbsolutePath().toString()).start();
-                } else {
-                    new ProcessBuilder("xdg-open", target.toAbsolutePath().toString()).start();
-                }
-                globalStatusLabel.setText("✓ Avattu järjestelmän oletuseditorissa: " + target.getFileName());
+                List<String> defaultCmd = OsHelper.buildDefaultExternalEditorCommand(target);
+                new ProcessBuilder(defaultCmd).start();
+                globalStatusLabel.setText(I18n.get("status.opened_default", target.getFileName()));
             }
         } catch (IOException ex) {
             DialogHelper.showError(getWindow(), "Avaus epäonnistui",
@@ -2081,42 +2503,407 @@ public class MainController {
     }
 
     /**
-     * Attaches Ctrl+E / Cmd+E shortcut listener to a script TextArea.
-     * When pressed, detects if the current caret line references another script and opens it;
-     * otherwise opens the current file.
+     * Resolves a referenced script (.sh, .bash, .bat, .cmd, .jsh, .js) from the TextArea selection
+     * or the current caret line.
      */
-    private void setupCtrlEHandler(TextArea textArea, java.util.function.Supplier<Path> currentFileSupplier) {
+    private Optional<Path> resolveReferencedScriptAtCaret(TextArea textArea, Path currentFile) {
+        if (textArea == null || currentFile == null) return Optional.empty();
+        String text = textArea.getText();
+        if (text == null || text.isEmpty()) return Optional.empty();
+
+        // 1. If user highlighted a script path/name, resolve from the selection first
+        String selected = textArea.getSelectedText();
+        if (selected != null && !selected.trim().isEmpty()) {
+            List<Path> selectedRefs = scriptScanService.findReferencedScriptsInLine(currentFile, text, selected);
+            if (!selectedRefs.isEmpty()) {
+                return Optional.of(selectedRefs.get(0));
+            }
+        }
+
+        // 2. Otherwise inspect the current line at caret position
+        int caret = textArea.getCaretPosition();
+        int lineStart = text.lastIndexOf('\n', Math.max(0, caret - 1));
+        lineStart = lineStart == -1 ? 0 : lineStart + 1;
+        int lineEnd = text.indexOf('\n', caret);
+        lineEnd = lineEnd == -1 ? text.length() : lineEnd;
+
+        String currentLine = text.substring(lineStart, lineEnd);
+        int caretInLine = Math.max(0, caret - lineStart);
+        return scriptScanService.findReferencedScriptAtPosition(currentFile, text, currentLine, caretInLine);
+    }
+
+    /**
+     * Attaches Ctrl+E / Cmd+E (external editor), Ctrl+T / Cmd+T (open OS terminal in target directory),
+     * and Ctrl+S / Cmd+S (save) shortcut listeners to a script TextArea.
+     */
+    private void setupEditorShortcuts(TextArea textArea, java.util.function.Supplier<Path> currentFileSupplier, Runnable saveAction) {
         if (textArea == null) return;
         textArea.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if ((event.isControlDown() || event.isMetaDown()) && event.getCode() == KeyCode.E) {
+            if (!(event.isControlDown() || event.isMetaDown())) {
+                return;
+            }
+            if (event.getCode() == KeyCode.E) {
                 event.consume();
                 Path currentFile = currentFileSupplier.get();
                 if (currentFile == null) return;
 
-                int caret = textArea.getCaretPosition();
-                String text = textArea.getText();
-                if (text == null || text.isEmpty()) {
-                    openInExternalEditor(currentFile);
-                    return;
-                }
-
-                int lineStart = text.lastIndexOf('\n', Math.max(0, caret - 1));
-                lineStart = lineStart == -1 ? 0 : lineStart + 1;
-                int lineEnd = text.indexOf('\n', caret);
-                lineEnd = lineEnd == -1 ? text.length() : lineEnd;
-
-                String currentLine = text.substring(lineStart, lineEnd);
-                List<Path> refFiles = scriptScanService.findReferencedScriptsInLine(currentFile, currentLine);
-
-                if (!refFiles.isEmpty()) {
-                    Path refTarget = refFiles.get(0);
+                Optional<Path> refTargetOpt = resolveReferencedScriptAtCaret(textArea, currentFile);
+                if (refTargetOpt.isPresent()) {
+                    Path refTarget = refTargetOpt.get();
                     globalStatusLabel.setText("Avataan riviltä viitattu skripti: " + refTarget.getFileName());
                     openInExternalEditor(refTarget);
                 } else {
-                    // No referenced script on this specific line -> open current file
                     openInExternalEditor(currentFile);
+                }
+            } else if (event.getCode() == KeyCode.T) {
+                event.consume();
+                Path currentFile = currentFileSupplier.get();
+                if (currentFile == null) return;
+
+                Optional<Path> refTargetOpt = resolveReferencedScriptAtCaret(textArea, currentFile);
+                if (refTargetOpt.isPresent()) {
+                    openTerminalForFile(refTargetOpt.get());
+                } else {
+                    openTerminalForFile(currentFile);
+                }
+            } else if (event.getCode() == KeyCode.S) {
+                if (saveAction != null) {
+                    event.consume();
+                    saveAction.run();
                 }
             }
         });
+    }
+
+    // ==========================================
+    // --- TAB: Flutter jdk ---
+    // ==========================================
+
+    private void initTabFlutterJdk() {
+        String savedFlutterRoot = settingsService.getFlutterRootDirectory();
+        if (savedFlutterRoot != null && !savedFlutterRoot.isEmpty() && Files.isDirectory(Paths.get(savedFlutterRoot))) {
+            flutterRootDirectory = Paths.get(savedFlutterRoot).toAbsolutePath().normalize();
+        }
+        updateFlutterRootDirLabel();
+
+        if (flutterJdkListView == null) return;
+        flutterJdkListView.setItems(filteredFlutterList);
+
+        if (flutterShowAllCheckBox != null) {
+            flutterShowAllCheckBox.selectedProperty().addListener((obs, oldVal, showAll) -> {
+                filteredFlutterList.setPredicate(entry -> Boolean.TRUE.equals(showAll) || !entry.isJdkPathExists());
+                updateFlutterCount();
+            });
+        }
+
+        flutterJdkListView.setCellFactory(lv -> new ListCell<>() {
+            private final Label projectLabel = new Label();
+            private final Label jdkPathLabel = new Label();
+            private final Button fixBtn = new Button();
+            private final Button terminalBtn = new Button();
+            private final HBox rowBox = new HBox(12.0, projectLabel, jdkPathLabel, fixBtn, terminalBtn);
+
+            {
+                rowBox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                projectLabel.setMinWidth(160.0);
+                projectLabel.setPrefWidth(210.0);
+                projectLabel.setStyle("-fx-font-weight: bold;");
+
+                jdkPathLabel.setMaxWidth(Double.MAX_VALUE);
+                jdkPathLabel.setStyle("-fx-font-family: monospace;");
+                HBox.setHgrow(jdkPathLabel, Priority.ALWAYS);
+
+                fixBtn.getStyleClass().add("button-warning");
+                fixBtn.setMinWidth(Region.USE_PREF_SIZE);
+                terminalBtn.setMinWidth(Region.USE_PREF_SIZE);
+            }
+
+            @Override
+            protected void updateItem(FlutterJdkEntry entry, boolean empty) {
+                super.updateItem(entry, empty);
+                if (empty || entry == null) {
+                    setText(null);
+                    setGraphic(null);
+                    setTooltip(null);
+                    getStyleClass().remove("flutter-missing-jdk-cell");
+                } else {
+                    setText(null);
+                    projectLabel.setText(entry.getProjectName());
+                    projectLabel.setTooltip(new Tooltip(entry.getProjectDir().toAbsolutePath().toString()));
+
+                    String prefix = !entry.isJdkPathExists() ? "⚠️ "
+                            : (entry.getSuggestedReplacementPath() != null ? "⬆️ " : "✓ ");
+                    jdkPathLabel.setText(prefix + entry.getJdkDirPath());
+
+                    boolean showFix = entry.canFixJdk();
+                    fixBtn.setText(I18n.get("flutter.btn.fix"));
+                    fixBtn.setDisable(!showFix);
+                    fixBtn.setVisible(showFix);
+                    fixBtn.setManaged(showFix);
+                    fixBtn.setOnAction(e -> handleFixFlutterJdk(entry));
+
+                    if (showFix) {
+                        if (entry.getSuggestedReplacementPath() != null) {
+                            Tooltip fixTip = new Tooltip(I18n.get("flutter.tooltip.fix_cmd",
+                                    entry.getSuggestedReplacementPath().toAbsolutePath().toString()));
+                            fixTip.setShowDelay(Duration.millis(150));
+                            fixBtn.setTooltip(fixTip);
+                        } else {
+                            fixBtn.setTooltip(new Tooltip(I18n.get("flutter.no_replacement_short", entry.getOldMajorVersion())));
+                        }
+                    } else {
+                        fixBtn.setTooltip(null);
+                    }
+
+                    // Red row background when the configured jdk-dir path does not exist on disk
+                    if (!entry.isJdkPathExists()) {
+                        if (!getStyleClass().contains("flutter-missing-jdk-cell")) {
+                            getStyleClass().add("flutter-missing-jdk-cell");
+                        }
+                    } else {
+                        getStyleClass().remove("flutter-missing-jdk-cell");
+                    }
+
+                    terminalBtn.setText(I18n.get("flutter.btn.terminal"));
+                    terminalBtn.setOnAction(e -> openTerminalForFile(entry.getProjectDir()));
+                    Tooltip termTip = new Tooltip(entry.getProjectDir().toAbsolutePath().toString());
+                    termTip.setShowDelay(Duration.millis(150));
+                    terminalBtn.setTooltip(termTip);
+
+                    setGraphic(rowBox);
+                }
+            }
+        });
+
+        flutterJdkListView.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            updateFlutterDetailBox(newVal);
+        });
+
+        updateFlutterCount();
+    }
+
+    private void updateFlutterRootDirLabel() {
+        if (flutterRootDirPathLabel == null) return;
+        if (flutterRootDirectory != null && Files.isDirectory(flutterRootDirectory)) {
+            flutterRootDirPathLabel.setText(flutterRootDirectory.toAbsolutePath().toString());
+        } else {
+            flutterRootDirPathLabel.setText(I18n.get("flutter.root.not_selected"));
+        }
+    }
+
+    @FXML
+    private void handleChooseFlutterRootDir() {
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle(I18n.get("flutter.btn.open_root"));
+        if (flutterRootDirectory != null && Files.isDirectory(flutterRootDirectory)) {
+            chooser.setInitialDirectory(flutterRootDirectory.toFile());
+        } else {
+            chooser.setInitialDirectory(new File(System.getProperty("user.home", ".")));
+        }
+
+        File chosen = chooser.showDialog(getWindow());
+        if (chosen != null && chosen.isDirectory()) {
+            flutterRootDirectory = chosen.toPath().toAbsolutePath().normalize();
+            settingsService.saveFlutterRootDirectory(flutterRootDirectory.toString());
+            updateFlutterRootDirLabel();
+            if (flutterJdkService.isFvmAvailable()) {
+                handleCheckFlutterJdk();
+            }
+        }
+    }
+
+    private void checkFvmStatus() {
+        if (flutterBannerBox == null || flutterBannerLabel == null) return;
+        Optional<String> fvmOpt = flutterJdkService.resolveFvmCommand();
+        if (fvmOpt.isPresent()) {
+            flutterBannerBox.getStyleClass().setAll("info-banner");
+            flutterBannerLabel.setText(I18n.get("flutter.banner.ok", fvmOpt.get()));
+            if (flutterScanSubdirsButton != null) flutterScanSubdirsButton.setDisable(false);
+        } else {
+            flutterBannerBox.getStyleClass().setAll("warning-banner");
+            flutterBannerLabel.setText(I18n.get("flutter.banner.missing"));
+            if (flutterScanSubdirsButton != null) flutterScanSubdirsButton.setDisable(true);
+        }
+    }
+
+    private void updateFlutterCount() {
+        if (flutterCountLabel == null) return;
+        long missingCount = masterFlutterList.stream().filter(e -> !e.isJdkPathExists()).count();
+        flutterCountLabel.setText(I18n.get("flutter.count", missingCount, masterFlutterList.size()));
+    }
+
+    private void updateFlutterDetailBox(FlutterJdkEntry entry) {
+        if (flutterDetailBox == null) return;
+        if (entry == null) {
+            flutterDetailBox.setVisible(false);
+            return;
+        }
+        flutterDetailBox.setVisible(true);
+        flutterDetailTitleLabel.setText(entry.getProjectName() + " (" + entry.getProjectDir().toAbsolutePath() + ")");
+        if (entry.isJdkPathExists() && entry.getSuggestedReplacementPath() != null) {
+            flutterDetailInfoLabel.setText(
+                    "Nykyinen (olemassa): " + entry.getJdkDirPath() + "\n"
+                            + "Suositeltu uudempi / ei-fx JDK: " + entry.getSuggestedReplacementPath().toAbsolutePath() + "\n"
+                            + "Komento: fvm flutter config --jdk-dir=" + entry.getSuggestedReplacementPath().toAbsolutePath()
+            );
+        } else if (entry.isJdkPathExists()) {
+            flutterDetailInfoLabel.setText("jdk-dir: " + entry.getJdkDirPath() + "  (✓ OK)");
+        } else if (entry.getSuggestedReplacementPath() != null) {
+            flutterDetailInfoLabel.setText(
+                    "Nykyinen (puuttuu): " + entry.getJdkDirPath() + "\n"
+                            + "Ehdotettu uusi JDK: " + entry.getSuggestedReplacementPath().toAbsolutePath() + "\n"
+                            + "Komento: fvm flutter config --jdk-dir=" + entry.getSuggestedReplacementPath().toAbsolutePath()
+            );
+        } else {
+            flutterDetailInfoLabel.setText(
+                    "Nykyinen (puuttuu): " + entry.getJdkDirPath() + "\n"
+                            + I18n.get("flutter.no_replacement_short", entry.getOldMajorVersion())
+            );
+        }
+    }
+
+    @FXML
+    private void handleCheckFlutterJdk() {
+        if (!flutterJdkService.isFvmAvailable()) {
+            DialogHelper.showWarning(getWindow(), I18n.get("tab.flutter_jdk"),
+                    I18n.get("flutter.banner.missing"),
+                    "Asenna fvm (https://fvm.app) varmistaaksesi komennon 'fvm flutter config --list' toiminnan.");
+            return;
+        }
+
+        if (flutterRootDirectory == null || !Files.isDirectory(flutterRootDirectory)) {
+            DialogHelper.showWarning(getWindow(),
+                    I18n.get("tab.flutter_jdk"),
+                    I18n.get("flutter.root.not_selected"),
+                    I18n.get("flutter.root.select_first"));
+            return;
+        }
+
+        Path scanRoot = flutterRootDirectory;
+        setBusy(true, I18n.get("flutter.status.scanning"));
+
+        Task<List<FlutterJdkEntry>> checkTask = new Task<>() {
+            @Override
+            protected List<FlutterJdkEntry> call() throws Exception {
+                List<FlutterJdkEntry> results = new ArrayList<>();
+                List<Path> projects = flutterJdkService.findFlutterProjects(List.of(scanRoot));
+
+                if (projects.isEmpty()) {
+                    return results;
+                }
+
+                int total = projects.size();
+                for (int i = 0; i < total; i++) {
+                    if (isCancelled()) break;
+                    Path projectDir = projects.get(i);
+                    String projectName = projectDir.getFileName() != null
+                            ? projectDir.getFileName().toString()
+                            : projectDir.toString();
+                    final int idx = i + 1;
+                    Platform.runLater(() -> {
+                        progressBar.setProgress((double) (idx - 1) / total);
+                        globalStatusLabel.setText(I18n.get("flutter.status.checking", idx, total, projectName));
+                    });
+                    try {
+                        flutterJdkService.inspectProject(projectName, projectDir, sdkmanService).ifPresent(results::add);
+                    } catch (Exception ex) {
+                        results.add(new FlutterJdkEntry(
+                                projectName,
+                                projectDir,
+                                "(fvm error: " + ex.getMessage() + ")",
+                                true,
+                                0,
+                                null,
+                                null
+                        ));
+                    }
+                }
+                return results;
+            }
+        };
+
+        checkTask.setOnSucceeded(e -> {
+            List<FlutterJdkEntry> entries = checkTask.getValue();
+            masterFlutterList.setAll(entries);
+            boolean showAll = flutterShowAllCheckBox == null || flutterShowAllCheckBox.isSelected();
+            filteredFlutterList.setPredicate(entry -> showAll || !entry.isJdkPathExists());
+            updateFlutterCount();
+            if (entries.isEmpty()) {
+                setBusy(false, I18n.get("flutter.status.no_projects", scanRoot.toAbsolutePath().toString()));
+            } else {
+                long missingCount = entries.stream().filter(en -> !en.isJdkPathExists()).count();
+                setBusy(false, I18n.get("flutter.status.done", missingCount, entries.size()));
+            }
+            if (flutterJdkListView != null) {
+                flutterJdkListView.refresh();
+            }
+        });
+
+        checkTask.setOnFailed(e -> {
+            setBusy(false, "Flutter JDK -tarkistus epäonnistui: " + checkTask.getException().getMessage());
+            DialogHelper.showError(getWindow(), "Virhe", "Flutter JDK -tarkistus epäonnistui",
+                    checkTask.getException().getMessage());
+        });
+
+        startBackgroundTask(checkTask, "Flutter JDK -polkujen tarkistus (fvm flutter config --list)");
+    }
+
+    private void handleFixFlutterJdk(FlutterJdkEntry entry) {
+        if (entry == null) return;
+
+        Optional<Path> replacementOpt = entry.isJdkPathExists()
+                ? flutterJdkService.findBetterReplacementForExistingJdk(entry.getJdkDirPath(), sdkmanService)
+                : flutterJdkService.findBestReplacementJdk(entry.getJdkDirPath(), sdkmanService);
+        if (replacementOpt.isEmpty()) {
+            DialogHelper.showWarning(getWindow(),
+                    I18n.get("flutter.btn.fix"),
+                    I18n.get("flutter.no_replacement_short", entry.getOldMajorVersion()),
+                    "Hakemistosta " + sdkmanService.getCandidatesDir().resolve("java")
+                            + " ei löytynyt sopivaa asennettua Java-versiota pääversiolla " + entry.getOldMajorVersion() + ".\n"
+                            + "Asenna ensin sopiva Java " + entry.getOldMajorVersion() + " -versio SDKMAN:lla.");
+            return;
+        }
+
+        Path newJdkPath = replacementOpt.get();
+        String cmdPreview = "fvm flutter config --jdk-dir=" + newJdkPath.toAbsolutePath();
+
+        String oldLabel = entry.isJdkPathExists() ? "Nykyinen polku:\n" : "Vanha (puuttuva) polku:\n";
+        boolean confirmed = DialogHelper.showConfirmation(
+                getWindow(),
+                I18n.get("flutter.btn.fix"),
+                I18n.get("flutter.fix.confirm_header", entry.getProjectName()),
+                oldLabel + entry.getJdkDirPath()
+                        + "\n\nUusi JDK-polku:\n" + newJdkPath.toAbsolutePath()
+                        + "\n\nSuoritettava komento hakemistossa " + entry.getProjectDir().toAbsolutePath() + ":\n" + cmdPreview
+        );
+        if (!confirmed) return;
+
+        setBusy(true, I18n.get("flutter.status.fixing", entry.getProjectName(), newJdkPath.getFileName()));
+
+        Task<String> fixTask = new Task<>() {
+            @Override
+            protected String call() throws Exception {
+                return flutterJdkService.setFlutterJdkDir(entry.getProjectDir(), newJdkPath);
+            }
+        };
+
+        fixTask.setOnSucceeded(e -> {
+            setBusy(false, I18n.get("flutter.status.fixed", entry.getProjectName(), newJdkPath.toAbsolutePath()));
+            DialogHelper.showInfo(
+                    getWindow(),
+                    I18n.get("flutter.btn.fix"),
+                    I18n.get("flutter.status.fixed", entry.getProjectName(), newJdkPath.getFileName()),
+                    "Komento suoritettu:\n" + cmdPreview + "\n\n" + fixTask.getValue().trim()
+            );
+            handleCheckFlutterJdk();
+        });
+
+        fixTask.setOnFailed(e -> {
+            setBusy(false, "JDK-polun korjaus epäonnistui: " + fixTask.getException().getMessage());
+            DialogHelper.showError(getWindow(), "Virhe", "JDK-polun asetus epäonnistui",
+                    fixTask.getException().getMessage());
+        });
+
+        startBackgroundTask(fixTask, "Flutter JDK -polun korjaus: " + entry.getProjectName());
     }
 }

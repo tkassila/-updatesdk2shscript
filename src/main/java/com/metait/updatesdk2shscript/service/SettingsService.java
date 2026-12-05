@@ -16,8 +16,37 @@ public class SettingsService {
     private static final String PREF_ROOT_DIRECTORIES = "root_script_directories";
     private static final String PREF_EXTERNAL_EDITOR = "external_editor_path";
     private static final String PREF_LANGUAGE = "ui_language_code";
+    private static final String PREF_FLUTTER_ROOT_DIR = "flutter_root_directory";
     private static final String DELIMITER = ";;;";
     private final Preferences prefs = Preferences.userNodeForPackage(SettingsService.class);
+
+    /**
+     * Gets the persisted Flutter projects root directory (empty string if not configured or missing).
+     */
+    public String getFlutterRootDirectory() {
+        String raw = prefs.get(PREF_FLUTTER_ROOT_DIR, "").trim();
+        if (raw.isEmpty()) return "";
+        return Files.isDirectory(Paths.get(raw)) ? raw : "";
+    }
+
+    /**
+     * Saves the Flutter projects root directory and flushes immediately to backing store.
+     */
+    public void saveFlutterRootDirectory(String dirPath) {
+        if (dirPath == null || dirPath.trim().isEmpty()) {
+            prefs.put(PREF_FLUTTER_ROOT_DIR, "");
+        } else {
+            String normalized = Paths.get(dirPath.trim()).toAbsolutePath().normalize().toString();
+            prefs.put(PREF_FLUTTER_ROOT_DIR, normalized);
+        }
+        flushQuietly();
+    }
+
+    private void flushQuietly() {
+        try {
+            prefs.flush();
+        } catch (Exception ignored) {}
+    }
 
     /**
      * Gets the persisted UI language code (defaults to 'fi').

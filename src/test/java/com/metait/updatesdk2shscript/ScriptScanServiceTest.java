@@ -186,4 +186,135 @@ public class ScriptScanServiceTest {
         assertEquals("java", matches.get(0).getSdkTool());
         assertEquals("21.0.2-tem", matches.get(0).getVersionPackage());
     }
+
+    @Test
+    public void testDesktopItemEditableFileIsDesktopItselfNotReferencedScript(@TempDir Path tempDir) throws IOException {
+        Path scriptPath = tempDir.resolve("launch.sh");
+        Files.writeString(scriptPath, "#!/bin/bash\necho hello\n");
+
+        Path desktopPath = tempDir.resolve("LaunchApp.desktop");
+        Files.writeString(desktopPath, """
+                [Desktop Entry]
+                Type=Application
+                Name=LaunchApp
+                Exec=bash %s
+                """.formatted(scriptPath.toAbsolutePath()));
+
+        ScriptItem desktopItem = new ScriptItem(desktopPath, scriptPath, false);
+        com.metait.updatesdk2shscript.controller.MainController controller =
+                new com.metait.updatesdk2shscript.controller.MainController();
+
+        Path editable = controller.getEditableFilePath(desktopItem);
+        assertEquals(desktopPath.toAbsolutePath().normalize(), editable,
+                ".desktop item must edit the .desktop file itself, not the referenced .sh script");
+        assertEquals(scriptPath.toAbsolutePath().normalize(), desktopItem.getResolvedTargetPath(),
+                "Resolved target path should still point to the referenced .sh script for SDK scanning");
+    }
+
+    @Test
+    public void testFindReferencedScriptsInDesktopExecLines(@TempDir Path tempDir) throws IOException {
+        ScriptScanService scanService = new ScriptScanService();
+
+        Path spacedDir = tempDir.resolve("my scripts");
+        Files.createDirectories(spacedDir);
+        Path spacedScript = spacedDir.resolve("start app.sh");
+        Files.writeString(spacedScript, "#!/bin/bash\necho spaced\n");
+
+        Path bashScript = tempDir.resolve("runner.bash");
+        Files.writeString(bashScript, "#!/bin/bash\necho bash\n");
+
+        Path workDir = tempDir.resolve("workdir");
+        Files.createDirectories(workDir);
+        Path relativeScript = workDir.resolve("rel_start.sh");
+        Files.writeString(relativeScript, "#!/bin/bash\necho rel\n");
+
+        Path desktopFile = tempDir.resolve("App.desktop");
+        String desktopContent = """
+                [Desktop Entry]
+                Type=Application
+                Name=MyApp
+                Path=%s
+                Exec=bash %s
+                """.formatted(workDir.toAbsolutePath(), bashScript.toAbsolutePath());
+        Files.writeString(desktopFile, desktopContent);
+
+        // 1. Exec with bash and .bash file
+        String execBashLine = "Exec=bash " + bashScript.toAbsolutePath();
+        var foundBash = scanService.findReferencedScriptAtPosition(desktopFile, desktopContent, execBashLine, execBashLine.length() - 2);
+        assertTrue(foundBash.isPresent());
+        assertEquals(bashScript.toAbsolutePath().normalize(), foundBash.get());
+
+        // 2. Quoted path containing spaces
+        String execQuotedLine = "Exec=\"" + spacedScript.toAbsolutePath() + "\"";
+        var foundQuoted = scanService.findReferencedScriptAtPosition(desktopFile, desktopContent, execQuotedLine, 10);
+        assertTrue(foundQuoted.isPresent());
+        assertEquals(spacedScript.toAbsolutePath().normalize(), foundQuoted.get());
+
+        // 3. Relative script resolved via .desktop Path= entry
+        String execRelLine = "Exec=bash rel_start.sh";
+        var foundRel = scanService.findReferencedScriptAtPosition(desktopFile, desktopContent, execRelLine, 12);
+        assertTrue(foundRel.isPresent());
+        assertEquals(relativeScript.toAbsolutePath().normalize(), foundRel.get());
+
+        // 4. Non-script line in .desktop returns empty
+        var foundName = scanService.findReferencedScriptAtPosition(desktopFile, desktopContent, "Name=MyApp", 5);
+        assertTrue(foundName.isEmpty());
+
+        // 5. Multiple scripts on one line -> picks the one under the caret
+        String multiLine = "Exec=bash -c \"" + bashScript.toAbsolutePath() + " && " + relativeScript.toAbsolutePath() + "\"";
+        int idxSecond = multiLine.indexOf(relativeScript.getFileName().toString());
+        var foundSecond = scanService.findReferencedScriptAtPosition(desktopFile, desktopContent, multiLine, idxSecond);
+        assertTrue(foundSecond.isPresent());
+        assertEquals(relativeScript.toAbsolutePath().normalize(), foundSecond.get());
+    }
+
+    @Test
+    public void testBatAndCmdReferencedScriptsAndTargetDirectoryForCtrlT(@TempDir Path tempDir) throws IOException {
+        ScriptScanService scanService = new ScriptScanService();
+
+        Path subDir = tempDir.resolve("tools");
+        Files.createDirectories(subDir);
+        Path helperBat = subDir.resolve("setup_env.bat");
+        Files.writeString(helperBat, "@echo off\n@call sdk use java 21.0.2-tem\n");
+
+        Path helperCmd = subDir.resolve("deploy.cmd");
+        Files.writeString(helperCmd, "@echo off\necho deploy\n");
+
+        Path mainBat = tempDir.resolve("main.bat");
+        String batContent = """
+                @echo off
+                @rem call ignored.bat
+                call %~dp0tools\\setup_env.bat
+                call "%~dp0\\tools\\deploy.cmd"
+                """;
+        Files.writeString(mainBat, batContent);
+
+        // Scan finds both .bat and .cmd references and ignores @rem
+        List<Path> refs = scanService.findReferencedScripts(mainBat);
+        assertTrue(refs.contains(helperBat.toAbsolutePath().normalize()), "Should resolve %~dp0 .bat reference");
+        assertTrue(refs.contains(helperCmd.toAbsolutePath().normalize()), "Should resolve quoted %~dp0 .cmd reference");
+
+        // Ctrl+T on the .bat call line resolves working directory to subDir ('tools'), not tempDir
+        String callBatLine = "call %~dp0tools\\setup_env.bat";
+        var targetBat = scanService.findReferencedScriptAtPosition(mainBat, batContent, callBatLine, 15);
+        assertTrue(targetBat.isPresent());
+        assertEquals(helperBat.toAbsolutePath().normalize(), targetBat.get());
+        assertEquals(subDir.toAbsolutePath().normalize(),
+                com.metait.updatesdk2shscript.util.OsHelper.resolveWorkingDirectory(targetBat.get()));
+
+        // Ctrl+T on the .cmd call line resolves working directory to subDir ('tools')
+        String callCmdLine = "call \"%~dp0\\tools\\deploy.cmd\"";
+        var targetCmd = scanService.findReferencedScriptAtPosition(mainBat, batContent, callCmdLine, 15);
+        assertTrue(targetCmd.isPresent());
+        assertEquals(helperCmd.toAbsolutePath().normalize(), targetCmd.get());
+        assertEquals(subDir.toAbsolutePath().normalize(),
+                com.metait.updatesdk2shscript.util.OsHelper.resolveWorkingDirectory(targetCmd.get()));
+
+        // @call sdk use and @rem parsing in .bat files
+        com.metait.updatesdk2shscript.service.VersionParserService parser = new com.metait.updatesdk2shscript.service.VersionParserService();
+        var matches = parser.findSdkUseLines("@rem sdk use java 17.0.0-tem\n@call sdk use java 21.0.2-tem\n");
+        assertEquals(1, matches.size());
+        assertEquals("java", matches.get(0).getSdkTool());
+        assertEquals("21.0.2-tem", matches.get(0).getVersionPackage());
+    }
 }

@@ -146,6 +146,30 @@ class I18nTest {
             assertTrue(img.getWidth() > 0, "Flag image width should be > 0 for " + item.code());
             assertTrue(img.getHeight() > 0, "Flag image height should be > 0 for " + item.code());
             assertNotNull(item.getFlagImage(), "item.getFlagImage() should return image for " + item.code());
+
+            I18n.setLanguage(item.code());
+            assertFalse(I18n.get("tab1.btn.terminal").startsWith("!"),
+                    "tab1.btn.terminal translation must exist for " + item.code());
+            assertFalse(I18n.get("status.opened_terminal", "/tmp").startsWith("!"),
+                    "status.opened_terminal translation must exist for " + item.code());
+            assertFalse(I18n.get("tab2.status.current_missing").startsWith("!"),
+                    "tab2.status.current_missing translation must exist for " + item.code());
+            assertTrue(I18n.get("tab2.tooltip.missing_installed", "java", "21.0.5-tem").contains("21.0.5-tem"),
+                    "tab2.tooltip.missing_installed should format tool & version for " + item.code());
+            assertFalse(I18n.get("tab2.status.path_missing").startsWith("!"),
+                    "tab2.status.path_missing translation must exist for " + item.code());
+            assertTrue(I18n.get("tab2.tooltip.missing_path", "~/.sdkman/candidates/java/17.0.5-tem").contains("17.0.5-tem"),
+                    "tab2.tooltip.missing_path should format path for " + item.code());
+            assertFalse(I18n.get("tab.flutter_jdk").startsWith("!"),
+                    "tab.flutter_jdk translation must exist for " + item.code());
+            assertFalse(I18n.get("flutter.btn.fix").startsWith("!"),
+                    "flutter.btn.fix translation must exist for " + item.code());
+            assertFalse(I18n.get("flutter.btn.terminal").startsWith("!"),
+                    "flutter.btn.terminal translation must exist for " + item.code());
+            assertFalse(I18n.get("flutter.btn.open_root").startsWith("!"),
+                    "flutter.btn.open_root translation must exist for " + item.code());
+            assertFalse(I18n.get("flutter.btn.scan_subdirs").startsWith("!"),
+                    "flutter.btn.scan_subdirs translation must exist for " + item.code());
         }
     }
 }

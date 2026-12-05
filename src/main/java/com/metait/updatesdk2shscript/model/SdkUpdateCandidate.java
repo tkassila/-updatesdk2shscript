@@ -18,6 +18,8 @@ public class SdkUpdateCandidate {
     private final SdkToolVersion newerVersion;
     private final String proposedLine;
     private boolean newerVersionInstalled;
+    private boolean currentVersionInstalled = true;
+    private String missingSdkmanPath;
 
     public SdkUpdateCandidate(ScriptItem scriptItem,
                               Path targetFile,
@@ -88,6 +90,34 @@ public class SdkUpdateCandidate {
 
     public void setNewerVersionInstalled(boolean newerVersionInstalled) {
         this.newerVersionInstalled = newerVersionInstalled;
+    }
+
+    public boolean isCurrentVersionInstalled() {
+        return currentVersionInstalled;
+    }
+
+    public void setCurrentVersionInstalled(boolean currentVersionInstalled) {
+        this.currentVersionInstalled = currentVersionInstalled;
+    }
+
+    public String getMissingSdkmanPath() {
+        return missingSdkmanPath;
+    }
+
+    public void setMissingSdkmanPath(String missingSdkmanPath) {
+        this.missingSdkmanPath = missingSdkmanPath;
+    }
+
+    public boolean hasMissingSdkmanPath() {
+        return missingSdkmanPath != null && !missingSdkmanPath.isEmpty();
+    }
+
+    /**
+     * Returns true if this script entry has an execution error: either the active 'sdk use' package
+     * is not installed locally OR the script contains a broken/non-existent SDKMAN path reference.
+     */
+    public boolean hasScriptError() {
+        return !currentVersionInstalled || hasMissingSdkmanPath();
     }
 
     /**

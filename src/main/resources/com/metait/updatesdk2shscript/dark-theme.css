@@ -135,6 +135,10 @@
     -fx-padding: 6 8 6 8;
 }
 
+.table-cell {
+    -fx-text-fill: #f4f4f5;
+}
+
 .table-row-cell {
     -fx-background-color: #18181b;
     -fx-text-fill: #f4f4f5;
@@ -147,6 +151,28 @@
 .table-row-cell:selected {
     -fx-background-color: #1d4ed8;
     -fx-text-fill: #ffffff;
+}
+
+.table-row-cell:selected .table-cell,
+.table-row-cell:selected .table-cell .text {
+    -fx-text-fill: #ffffff;
+    -fx-fill: #ffffff;
+}
+
+.table-cell.status-installed-cell {
+    -fx-text-fill: #4ade80;
+    -fx-font-weight: bold;
+}
+
+.table-cell.status-available-cell {
+    -fx-text-fill: #38bdf8;
+    -fx-font-weight: bold;
+}
+
+.table-row-cell:selected .table-cell.status-installed-cell,
+.table-row-cell:selected .table-cell.status-available-cell {
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
 }
 
 /* TextArea (Editor) */
@@ -271,6 +297,75 @@
     -fx-background-color: #047857;
     -fx-text-fill: #ffffff;
     -fx-font-weight: bold;
+}
+
+/* Red warning highlight for script file cell when active 'sdk use' package is not installed */
+.table-cell.missing-installed-cell {
+    -fx-background-color: #7f1d1d;
+    -fx-text-fill: #fecaca;
+    -fx-font-weight: bold;
+}
+
+.table-row-cell:selected .table-cell.missing-installed-cell {
+    -fx-background-color: #b91c1c;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+/* Red warning highlight for Tab 1 script list rows with missing 'sdk use' package or broken SDKMAN path */
+.list-cell.missing-installed-cell,
+.list-cell:odd.missing-installed-cell {
+    -fx-background-color: #7f1d1d;
+    -fx-text-fill: #fecaca;
+    -fx-font-weight: bold;
+}
+
+.list-cell.missing-installed-cell:filled:hover {
+    -fx-background-color: #991b1b;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.list-cell.missing-installed-cell:filled:selected {
+    -fx-background-color: #b91c1c;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.list-cell:filled:selected .label {
+    -fx-text-fill: #ffffff;
+}
+
+/* Red warning highlight for Flutter jdk rows where configured jdk-dir path does not exist */
+.list-cell.flutter-missing-jdk-cell,
+.list-cell:odd.flutter-missing-jdk-cell {
+    -fx-background-color: #7f1d1d;
+    -fx-text-fill: #fecaca;
+    -fx-font-weight: bold;
+}
+
+.list-cell.flutter-missing-jdk-cell .label {
+    -fx-text-fill: #fecaca;
+}
+
+.list-cell.flutter-missing-jdk-cell:filled:hover {
+    -fx-background-color: #991b1b;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.list-cell.flutter-missing-jdk-cell:filled:hover .label {
+    -fx-text-fill: #ffffff;
+}
+
+.list-cell.flutter-missing-jdk-cell:filled:selected {
+    -fx-background-color: #b91c1c;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.list-cell.flutter-missing-jdk-cell:filled:selected .label {
+    -fx-text-fill: #ffffff;
 }
 
 /* Dialog Pane in dark theme */
